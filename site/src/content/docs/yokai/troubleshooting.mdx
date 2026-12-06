@@ -7,6 +7,23 @@ kind: how-to
 
 Start with `yokai doctor --probe` at the repository root. For installation and first-run problems, see [Setup problems](/en/docs/koi/troubleshooting).
 
+## Halt codes
+
+`yokai --json` ends with a result record that carries a halt code. Find the code here, then the message in the tables below.
+
+| Halt code | Check first |
+| --- | --- |
+| `gated` | The phase is gated. Review it, then launch with `--allow-gated` |
+| `board-action` | `nextAction` in `.koi/run/BOARD.json`. Run the Junji verb it names |
+| `gate-review-required` | The sensors and their review, in `yokai setup` |
+| `assessment-required` | The phase tiers, in `yokai setup` or with `/yokai assess` |
+| `budget` | What the run spent. Launch again; the ceiling counts each launch from zero |
+| `stall`, `contract-miss` | [Gate and contract](#gate-and-contract) |
+| `not-converged`, `recovery-exhausted` | `.koi/run/FEEDBACK.md` and `.koi/run/saves/`, then [Build and recovery](#build-and-recovery) |
+| `login-required`, `refusal` | [Agent start and login](#agent-start-and-login) |
+| `turn-failed` | [Timeouts and quiet screens](#timeouts-and-quiet-screens) |
+| `aborted` | Someone cancelled the turn. Launch again when you want it to continue |
+
 ## Gate and contract
 
 | Message or symptom | Cause | Fix |

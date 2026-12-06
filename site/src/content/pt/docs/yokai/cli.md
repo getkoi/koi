@@ -11,7 +11,7 @@ yokai doctor [--probe]                # verificações somente leitura
 yokai turn <agent> [prompt]           # um turno de agente fora de uma execução
 yokai turn --list [agent]             # os agentes, ou os modelos de um agente
 yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
-yokai guidance sensors|assess|sandbox|turn # mostra as regras da skill auxiliar
+yokai guidance sensors|assess|sandbox|turn|steer # mostra as regras da skill auxiliar
 ```
 
 Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no [assistente](/docs/yokai/preparation) ou pela skill auxiliar `/yokai`.
@@ -63,12 +63,50 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`. O `tur
 | `--once` | nada | Executa uma fase e sai |
 | `--headless` | nada | Texto simples. Também liga quando a saída não é um terminal |
 | `--max-cost <usd>` | nada | Para antes de um turno quando a execução já gastou esse valor |
+| `--json` | nada | Um objeto JSON por linha no stdout, terminando com o [registro de resultado](#registro-de-resultado). Implica `--headless` |
 | `--max-tokens <n>` | nada | O mesmo, em tokens, para agentes que não informam custo |
 | `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi` e `asa` são apelidos de `yoru`) |
 | `--host` | `sandbox.enabled` | Roda no host nesta execução |
 | `--detail` | nada | Mantida por compatibilidade; o setup sempre termina com uma revisão |
 
 Códigos de saída: `0` quando a execução avançou ou terminou, `2` em uma parada no modo headless, diferente de zero em erro na verificação inicial.
+
+## Registro de resultado
+
+Com `--json`, cada linha do stdout é um objeto JSON. O progresso vem como `{"type":"text","text":"…"}`: o mesmo texto do `--headless`, em pedaços que podem ter parte de uma linha ou várias. A última linha é o resultado:
+
+```json
+{"type":"result","outcome":"halt","code":"recovery-exhausted","phase":"P3","reason":"recovery did not resolve P3 after 3 cycle(s)"}
+```
+
+| Campo | Valor |
+| --- | --- |
+| `outcome` | `complete` (não sobrou fase pronta), `advanced` (o `--once` avançou uma fase) ou `halt` |
+| `code` | O código da parada, só em uma parada |
+| `phase` | A fase em andamento, quando havia uma |
+| `reason` | A frase para uma pessoa ler, só em uma parada. O texto pode mudar; o código não muda |
+
+- O stderr e os códigos de saída são os mesmos de uma execução sem `--json`. Toda parada sai com `2`.
+- Uma execução que não conseguiu começar não imprime registro. Sem registro, nenhuma fase rodou.
+- O `yokai turn` ignora o `--json`.
+
+| Código da parada | A execução parou porque |
+| --- | --- |
+| `gated` | A próxima fase tem aprovação e a execução não tinha `--allow-gated` |
+| `board-action` | A próxima ação do quadro não é `/junji next` |
+| `gate-review-required` | Os sensores faltam, ou a revisão não corresponde a eles |
+| `assessment-required` | Uma fase está sem tier ou sem motivo |
+| `budget` | O teto de `--max-cost` ou `--max-tokens` foi atingido |
+| `stall` | Uma fase não avançou em duas execuções |
+| `contract-miss` | O cartão, o commit, o gate ou a árvore falhou, e a recuperação não resolveu |
+| `not-converged` | A recuperação está desligada e o Build gastou as iterações |
+| `recovery-exhausted` | A recuperação gastou `recovery_cycles` em uma fase |
+| `login-required` | O agente pediu login |
+| `refusal` | O agente recusou, e o substituto também |
+| `turn-failed` | Um turno do agente falhou ou estourou o tempo |
+| `aborted` | O turno foi cancelado |
+
+Um código publicado mantém o significado. Códigos novos podem aparecer: trate um código desconhecido como "pergunte a uma pessoa". [Deixar um agente cuidar das paradas](/docs/yokai/steer) mostra o que um agente pode fazer em cada um.
 
 A flag `--permission` foi removida: o agente sempre age sem pedir confirmação. Tire a flag dos scripts; o Yokai a recusa como opção desconhecida. Veja [Segurança e privacidade](/docs/koi/security).
 

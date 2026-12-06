@@ -45,6 +45,8 @@ Os termos compartilhados estão no [Glossário](/docs/koi/glossary). A fonte de 
 | Linha de ferramenta | Uma linha do fluxo por chamada de ferramenta, reescrita no lugar até ficar pronta, falhar ou ser cancelada. |
 | Plano do agente | A lista de tarefas que o agente informa enquanto trabalha. Não é o plano da fase. |
 | Parada definitiva | A execução não vai continuar: teto de custo, fase com aprovação não autorizada ou falha com a recuperação desligada. |
+| Código de parada | A palavra curta e estável que toda parada traz, como `gated` ou `budget`. Fica na última linha do `yokai --json`. |
+| Agente steer | Um agente de código que inicia uma execução headless e age nas paradas, conforme o código. Corrige causas e repassa as decisões de uma pessoa. Não faz parte do Yokai. |
 | Lançador da sandbox | O `yokai` do host que cria a VM e inicia o supervisor interno. |
 
 Evite "passo" para qualquer um desses. Diga ato, iteração ou estação do trilho, conforme o caso.

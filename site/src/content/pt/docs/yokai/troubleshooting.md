@@ -4,6 +4,23 @@ Procure uma mensagem ou um sintoma de uma execução do Yokai e encontre a causa
 
 Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de instalação e da primeira execução, veja [Problemas de instalação](/docs/koi/troubleshooting).
 
+## Códigos de parada
+
+O `yokai --json` termina com um registro de resultado que traz um código de parada. Ache o código aqui e depois a mensagem nas tabelas abaixo.
+
+| Código da parada | Confira primeiro |
+| --- | --- |
+| `gated` | A fase tem aprovação. Revise a fase e rode com `--allow-gated` |
+| `board-action` | O `nextAction` em `.koi/run/BOARD.json`. Rode o verbo do Junji indicado ali |
+| `gate-review-required` | Os sensores e a revisão deles, no `yokai setup` |
+| `assessment-required` | Os tiers das fases, no `yokai setup` ou com `/yokai assess` |
+| `budget` | O que a execução gastou. Rode de novo; o teto conta cada execução a partir do zero |
+| `stall`, `contract-miss` | [Gate e contrato](#gate-e-contrato) |
+| `not-converged`, `recovery-exhausted` | `.koi/run/FEEDBACK.md` e `.koi/run/saves/`, depois [Build e recuperação](#build-e-recuperação) |
+| `login-required`, `refusal` | [Início do agente e login](#início-do-agente-e-login) |
+| `turn-failed` | [Timeouts e telas quietas](#timeouts-e-telas-quietas) |
+| `aborted` | Alguém cancelou o turno. Rode de novo quando quiser continuar |
+
 ## Gate e contrato
 
 | Mensagem ou sintoma | Causa | Correção |

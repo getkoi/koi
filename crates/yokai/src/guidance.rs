@@ -5,6 +5,7 @@ const SENSORS: &str = include_str!("../../../skills/yokai/references/sensors.md"
 const ASSESS: &str = include_str!("../../../skills/yokai/references/assessment.md");
 const SANDBOX: &str = include_str!("../../../skills/yokai/references/sandbox.md");
 const TURN: &str = include_str!("../../../skills/yokai/references/turn.md");
+const STEER: &str = include_str!("../../../skills/yokai/references/steer.md");
 
 /// Opens the human review and saving procedure in a policy file. A read-only
 /// proposal turn gets only the text before it.
@@ -16,6 +17,7 @@ pub(crate) enum Operation {
     Assess,
     Sandbox,
     Turn,
+    Steer,
 }
 
 impl Operation {
@@ -25,6 +27,7 @@ impl Operation {
             Self::Assess => ASSESS,
             Self::Sandbox => SANDBOX,
             Self::Turn => TURN,
+            Self::Steer => STEER,
         }
     }
 
@@ -40,6 +43,18 @@ impl Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yokai::supervisor::HaltCode;
+
+    /// The steer policy is a lookup by halt code, so a code without a row leaves
+    /// the steer agent with no rule for it.
+    #[test]
+    fn steer_policy_names_every_halt_code() {
+        let steer = Operation::Steer.text();
+        for code in HaltCode::ALL {
+            let cell = format!("`{}`", code.as_str());
+            assert!(steer.contains(&cell), "steer.md has no row for {cell}");
+        }
+    }
 
     #[test]
     fn proposal_policy_stops_before_the_review_procedure() {

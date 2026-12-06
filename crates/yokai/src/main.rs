@@ -19,6 +19,8 @@ use yokai::abort::{AbortHandle, AbortRequest, STOP_BOUND};
 use yokai::config::{self, DEFAULT_WORKING_FOLDER};
 use yokai::preflight;
 use yokai::progress_line::{RowStatus, ToolRow, Tracker, Update};
+#[cfg(test)]
+use yokai::supervisor::{Halt, HaltCode};
 use yokai::supervisor::{Outcome, Supervisor, SupervisorEvent};
 use yokai::tui;
 
@@ -86,6 +88,12 @@ struct Cli {
     /// Stream plain text instead of the TUI (also implied when stdout isn't a TTY).
     #[arg(global = true, long)]
     headless: bool,
+
+    /// Headless output as JSON, one object per line: text chunks, then a final
+    /// `result` record with the outcome and, on a halt, its code (ADR-0082).
+    /// Implies --headless.
+    #[arg(global = true, long)]
+    json: bool,
 
     /// Max Build correction iterations. Overrides yokai.yml `build.max_iters`.
     /// With neither set the limit is 3; only `max_iters: unlimited` in the YAML removes it.
@@ -252,6 +260,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let interactive = !a.headless
+        && !a.json
         && a.preparation_job.is_none()
         && !a.check_gate
         && a.smoke_sensors.is_none()
@@ -259,7 +268,7 @@ async fn main() -> Result<()> {
         && std::io::stdout().is_terminal()
         && !yokai::sandbox::is_inner();
     let headless =
-        a.headless || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal();
+        a.headless || a.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal();
     if interactive && koi_shared::notify::allowed(std::io::stderr().is_terminal()) {
         // Cached and at most daily; never blocks, never installs (framework ADR-0015).
         if let Some(line) = koi_shared::notify::notice(env!("CARGO_PKG_VERSION")) {
@@ -451,7 +460,7 @@ async fn main() -> Result<()> {
         let connector: Box<dyn AgentConnector> =
             Box::new(NativeAcpConnector::new(yokai::agent_launch::shared()));
         if headless {
-            return run_headless(cfg, connector).await;
+            return run_headless(cfg, connector, a.json).await;
         }
         match tui::run(cfg.clone(), connector).await? {
             tui::Exit::Quit => return Ok(()),
@@ -504,6 +513,7 @@ fn supervisor_args(a: &Cli) -> Vec<String> {
         ("--token-savings", a.token_savings),
         ("--no-token-savings", a.no_token_savings),
         ("--headless", a.headless),
+        ("--json", a.json),
         ("--detail", a.detail),
         ("--host", a.host),
     ] {
@@ -573,13 +583,18 @@ async fn run_turn(
 /// 128 + SIGPIPE, what a shell reports for a tool the closed pipe killed (ADR-0065).
 const EXIT_PIPE_CLOSED: i32 = 141;
 
-async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
+async fn run_headless(
+    cfg: config::RunConfig,
+    connector: Box<dyn AgentConnector>,
+    json: bool,
+) -> Result<()> {
     let sup = Supervisor::new(cfg, connector);
     let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
     let mut out = std::io::stdout();
-    match pump_headless(sup.run(tx), rx, &mut out, sup.abort_handle()).await? {
-        Headless::Finished(Outcome::Halt(reason)) => {
-            eprintln!("\n⚠ halt — {}", tori::sanitize(&reason));
+    let format = if json { Format::Json } else { Format::Text };
+    match pump_headless(sup.run(tx), rx, &mut out, sup.abort_handle(), format).await? {
+        Headless::Finished(Outcome::Halt(halt)) => {
+            eprintln!("\n⚠ halt — {}", tori::sanitize(&halt.reason));
             std::process::exit(2);
         }
         Headless::Finished(_) => Ok(()),
@@ -611,6 +626,7 @@ async fn pump_headless<W: std::io::Write>(
     mut rx: tokio::sync::mpsc::Receiver<SupervisorEvent>,
     out: &mut W,
     abort: AbortHandle,
+    format: Format,
 ) -> Result<Headless> {
     let mut view = HeadlessView::default();
     let outcome = {
@@ -619,7 +635,7 @@ async fn pump_headless<W: std::io::Write>(
             tokio::select! {
                 done = &mut run => break done?,
                 Some(ev) = rx.recv() => {
-                    if write_all_or_closed(out, &view.render(ev))? {
+                    if write_all_or_closed(out, &view.render(ev), format)? {
                         stop_after_closed_pipe(run.as_mut(), &mut rx, &abort).await;
                         return Ok(Headless::PipeClosed);
                     }
@@ -628,17 +644,21 @@ async fn pump_headless<W: std::io::Write>(
         }
     };
     while let Ok(ev) = rx.try_recv() {
-        if write_all_or_closed(out, &view.render(ev))? {
+        if write_all_or_closed(out, &view.render(ev), format)? {
             return Ok(Headless::PipeClosed);
         }
     }
-    let last = match &outcome {
-        Outcome::Complete => Some("\n✓ complete — no runnable phases\n".to_string()),
-        Outcome::Advanced(id) => Some(format!("\n✓ advanced phase {id}\n")),
-        Outcome::Halt(_) => None,
+    let last = match (format, &outcome) {
+        (Format::Json, outcome) => Some(result_record(outcome)),
+        (Format::Text, Outcome::Complete) => {
+            Some("\n✓ complete — no runnable phases\n".to_string())
+        }
+        (Format::Text, Outcome::Advanced(id)) => Some(format!("\n✓ advanced phase {id}\n")),
+        (Format::Text, Outcome::Halt(_)) => None,
     };
     if let Some(line) = last {
-        if write_or_closed(out, &Rendered::Out(line))? {
+        // Already in its final form: the JSON record must not be wrapped again.
+        if write_or_closed(out, &Rendered::Out(line), Format::Text)? {
             return Ok(Headless::PipeClosed);
         }
     }
@@ -678,9 +698,45 @@ async fn stop_after_closed_pipe(
     }
 }
 
-fn write_all_or_closed<W: std::io::Write>(out: &mut W, rs: &[Rendered]) -> Result<bool> {
+/// What headless stdout carries: the plain lines, or one JSON object per line
+/// ending in a `result` record (`--json`, ADR-0082).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Text,
+    Json,
+}
+
+/// The last line of `--json` output: how the run ended and, on a halt, its code,
+/// the phase in play and the sentence for a person.
+fn result_record(outcome: &Outcome) -> String {
+    let record = match outcome {
+        Outcome::Complete => serde_json::json!({"type": "result", "outcome": "complete"}),
+        Outcome::Advanced(id) => {
+            serde_json::json!({"type": "result", "outcome": "advanced", "phase": id})
+        }
+        Outcome::Halt(halt) => {
+            let mut record = serde_json::json!({
+                "type": "result",
+                "outcome": "halt",
+                "code": halt.code.as_str(),
+            });
+            if let Some(phase) = &halt.phase {
+                record["phase"] = serde_json::json!(phase);
+            }
+            record["reason"] = serde_json::json!(tori::sanitize(&halt.reason));
+            record
+        }
+    };
+    format!("{record}\n")
+}
+
+fn write_all_or_closed<W: std::io::Write>(
+    out: &mut W,
+    rs: &[Rendered],
+    format: Format,
+) -> Result<bool> {
     for r in rs {
-        if write_or_closed(out, r)? {
+        if write_or_closed(out, r, format)? {
             return Ok(true);
         }
     }
@@ -688,13 +744,23 @@ fn write_all_or_closed<W: std::io::Write>(out: &mut W, rs: &[Rendered]) -> Resul
 }
 
 /// Write one rendered event. `Ok(true)` means stdout's reader is gone.
-fn write_or_closed<W: std::io::Write>(out: &mut W, r: &Rendered) -> Result<bool> {
+fn write_or_closed<W: std::io::Write>(out: &mut W, r: &Rendered, format: Format) -> Result<bool> {
     match r {
-        Rendered::Out(text) => match out.write_all(text.as_bytes()) {
-            Ok(()) => Ok(false),
-            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(true),
-            Err(e) => Err(anyhow::anyhow!("writing headless output: {e}")),
-        },
+        Rendered::Out(text) => {
+            let line;
+            let bytes = match format {
+                Format::Text => text.as_bytes(),
+                Format::Json => {
+                    line = format!("{}\n", serde_json::json!({"type": "text", "text": text}));
+                    line.as_bytes()
+                }
+            };
+            match out.write_all(bytes) {
+                Ok(()) => Ok(false),
+                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(true),
+                Err(e) => Err(anyhow::anyhow!("writing headless output: {e}")),
+            }
+        }
         // Halts and stops stay on stderr; a closed stderr must not panic either.
         Rendered::Err(text) => {
             use std::io::Write;
@@ -1203,7 +1269,7 @@ mod tests {
         };
         let end = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            pump_headless(run, rx, &mut out, AbortHandle::new()),
+            pump_headless(run, rx, &mut out, AbortHandle::new(), Format::Text),
         )
         .await
         .expect("a closed pipe ends the run")
@@ -1270,7 +1336,11 @@ mod tests {
                     biased;
                     s = &mut turn => {
                         let _ = s;
-                        return Ok(Outcome::Halt("aborted".into()));
+                        return Ok(Outcome::Halt(Halt {
+                            code: HaltCode::Aborted,
+                            phase: None,
+                            reason: "aborted".into(),
+                        }));
                     }
                     _ = tx.send(SupervisorEvent::Log("working".into())) => {
                         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -1284,7 +1354,7 @@ mod tests {
         };
         let end = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            pump_headless(run, rx, &mut out, abort),
+            pump_headless(run, rx, &mut out, abort, Format::Text),
         )
         .await
         .expect("a closed pipe ends the run within the bound")
@@ -1304,7 +1374,7 @@ mod tests {
             Ok(Outcome::Advanced("P1".into()))
         };
         let mut out = Vec::new();
-        let end = pump_headless(run, rx, &mut out, AbortHandle::new())
+        let end = pump_headless(run, rx, &mut out, AbortHandle::new(), Format::Text)
             .await
             .unwrap();
         assert!(matches!(end, Headless::Finished(Outcome::Advanced(id)) if id == "P1"));
@@ -1312,6 +1382,78 @@ mod tests {
             String::from_utf8(out).unwrap(),
             "· hello\n\n✓ advanced phase P1\n"
         );
+    }
+
+    /// `--json`: every stdout line is one JSON object, text chunks first and the
+    /// `result` record last, carrying the halt's code, phase and reason (ADR-0082).
+    #[tokio::test]
+    async fn json_output_ends_with_a_result_record_carrying_the_halt_code() {
+        let (tx, rx) = channel(8);
+        let run = async move {
+            tx.send(SupervisorEvent::Log("line one\nline \"two\"".into()))
+                .await
+                .unwrap();
+            Ok(Outcome::Halt(Halt {
+                code: HaltCode::RecoveryExhausted,
+                phase: Some("P3".into()),
+                reason: "recovery did not resolve P3 after 3 cycle(s)\u{1b}[31m".into(),
+            }))
+        };
+        let mut out = Vec::new();
+        let end = pump_headless(run, rx, &mut out, AbortHandle::new(), Format::Json)
+            .await
+            .unwrap();
+        assert!(
+            matches!(end, Headless::Finished(Outcome::Halt(_))),
+            "{end:?}"
+        );
+        let stdout = String::from_utf8(out).unwrap();
+        let records: Vec<serde_json::Value> = stdout
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSON: {l:?}: {e}")))
+            .collect();
+        let (result, text) = records.split_last().expect("a result record");
+        assert!(!text.is_empty(), "the log line is a text record");
+        assert!(text.iter().all(|r| r["type"] == "text"), "{text:?}");
+        assert!(
+            text.iter()
+                .any(|r| r["text"].as_str().unwrap().contains("line \"two\"")),
+            "{text:?}"
+        );
+        assert_eq!(result["type"], "result");
+        assert_eq!(result["outcome"], "halt");
+        assert_eq!(result["code"], "recovery-exhausted");
+        assert_eq!(result["phase"], "P3");
+        assert_eq!(
+            result["reason"], "recovery did not resolve P3 after 3 cycle(s)",
+            "the reason is sanitized"
+        );
+    }
+
+    #[test]
+    fn result_records_for_a_finished_run_carry_no_code() {
+        let record = |o: &Outcome| -> serde_json::Value {
+            serde_json::from_str(result_record(o).trim_end()).unwrap()
+        };
+        let complete = record(&Outcome::Complete);
+        assert_eq!(complete["outcome"], "complete");
+        assert!(complete.get("code").is_none() && complete.get("phase").is_none());
+        let advanced = record(&Outcome::Advanced("P1".into()));
+        assert_eq!(advanced["outcome"], "advanced");
+        assert_eq!(advanced["phase"], "P1");
+        let halt = record(&Outcome::Halt(Halt {
+            code: HaltCode::Budget,
+            phase: None,
+            reason: "cost ceiling reached".into(),
+        }));
+        assert_eq!(halt["code"], "budget");
+        assert!(halt.get("phase").is_none(), "no phase was in play");
+    }
+
+    #[test]
+    fn json_implies_headless_and_parses_with_a_run() {
+        let cli = Cli::try_parse_from(["yokai", "--json"]).unwrap();
+        assert!(cli.json && !cli.headless);
     }
 
     /// Security sensor (`crates/tori/SECURITY.md`): a terminal control sequence
@@ -1440,7 +1582,7 @@ mod tests {
             Ok(Outcome::Advanced("P1".into()))
         };
         let mut out = Vec::new();
-        pump_headless(run, rx, &mut out, AbortHandle::new())
+        pump_headless(run, rx, &mut out, AbortHandle::new(), Format::Text)
             .await
             .unwrap();
         let stdout = String::from_utf8(out).unwrap();
@@ -1491,6 +1633,7 @@ mod tests {
             rx,
             &mut out,
             AbortHandle::new(),
+            Format::Text,
         )
         .await
         .unwrap();

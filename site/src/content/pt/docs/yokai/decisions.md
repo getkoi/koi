@@ -101,5 +101,7 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0078](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0078-keep-the-agent-open-for-background-work.md) | Quem chama pode manter o agente aberto depois do turno; `yokai turn --wait-for <arquivo>` espera trabalho terminado em segundo plano |
 | [0079](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0079-turn-list-and-skill-operation.md) | `yokai turn --list` mostra agentes e modelos; a skill auxiliar ganha a operação `/yokai turn` |
 | [0080](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0080-prompt-files-for-every-turn.md) | Todo prompt de turno é um arquivo em `prompts/`; o texto compartilhado é incluído uma vez e os turnos de proposta recebem só a metade de proposta de uma política |
+| [0081](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0081-default-limits-for-build-and-recovery.md) | O Build e a recuperação têm limite por padrão: 3 iterações e 3 ciclos; `unlimited` remove o limite |
+| [0082](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0082-steer-agent-and-halt-codes.md) | Toda parada tem um código estável e o `yokai --json` termina com um registro de resultado; um agente steer pode agir numa parada, seguindo uma tabela fixa |
 
 As decisões de empacotamento do próprio Junji estão em [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), fora da skill instalada.

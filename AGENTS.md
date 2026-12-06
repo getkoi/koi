@@ -11,7 +11,7 @@ disposable context windows. It ships as method + runtimes:
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
-- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images, and hand one prompt to another agent (`/yokai turn`); not a second method beside junji.
+- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images, hand one prompt to another agent (`/yokai turn`) and steer a headless run (`/yokai steer`); not a second method beside junji.
 - **koi** is the product umbrella, the `.koi/` convention, and the **`koi` executable**
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
   wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the

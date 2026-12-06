@@ -1,0 +1,94 @@
+---
+title: Let an agent handle the halts
+description: "Put your coding agent in front of a headless run with /yokai steer: it starts yokai --json, waits, and at each halt asks you, fixes the cause or stops, by the halt code."
+order: 36
+kind: how-to
+---
+
+## When you need it
+
+A headless run stops when it needs a person, and Koi sends no notification. Your coding agent may already have the tools to reach you: chat, tickets, mail. With `/yokai steer` that agent starts the run, waits for it to exit, and acts at each halt. It is called the steer agent.
+
+Yokai still runs the phases and checks each one. The steer agent only acts between launches. It fixes causes and passes your decisions on. It never changes the checks and never approves a gated phase itself.
+
+Koi ships no connector for chat or tickets. The steer agent uses whatever tools its own harness has.
+
+## Start it
+
+Prepare the project first, as for any headless run: `yokai setup` once, then `yokai doctor`. Install the helper skill in the agent that will steer:
+
+```bash
+npx skills add getkoi/koi --skill yokai
+```
+
+Then ask in chat, with a ceiling and a place to reach you:
+
+```text
+/yokai steer the remaining phases with --max-cost 25. Ask me on Slack in #orders when you need a decision.
+```
+
+With no ceiling in the request, the agent asks for one. `yokai guidance steer` prints the skill's rules in a terminal, for an agent without the skill.
+
+## What the agent does
+
+1. Checks `yokai doctor` and that the tree is clean.
+2. Starts `yokai --json --max-cost 25` in the background, with the output in a file outside the repository.
+3. Waits for the exit and reads the last line of the output, the result record.
+4. At a halt, acts by the halt code, as in the table below.
+5. Starts the run again, or stops and waits for you.
+6. Reports which phases finished, what it fixed and who decided what.
+
+## What it may do at each halt
+
+| Halt code | The agent | It never |
+| --- | --- | --- |
+| `gated` | Asks you. Starts again with `--allow-gated` after your yes for that phase | Approves the phase itself, or reuses a yes for another phase |
+| `recovery-exhausted`, `stall`, `contract-miss`, `not-converged` | Reads `.koi/run/FEEDBACK.md` and `.koi/run/saves/`, fixes the cause in code or plan, commits, and starts again once | Starts again with nothing changed |
+| `budget` | Reports what was spent and asks | Raises or removes the ceiling |
+| `login-required`, `refusal` | Tells you | Starts again before you answer |
+| `turn-failed` | Starts again once, then tells you | Loops |
+| `gate-review-required`, `assessment-required`, `board-action` | Tells you what is missing | Writes the review, the tier or the board action |
+| `aborted` | Nothing. Someone stopped the run on purpose | Starts again unasked |
+| A code it does not know | Asks you | Acts |
+
+Four rules hold at every halt:
+
+- **The checks stay as they are.** The agent makes no edit under `.koi/sensors/`, to the gate review, to a card's status or to the limits in `.koi/yokai.yml`.
+- **One fix per phase.** After the agent's one fix and relaunch, a second halt on the same phase goes to you.
+- **A clean tree.** The agent commits its fix before it starts the run again.
+- **The end of the board is yours.** The agent reports and points at `/junji consolidate`.
+
+## What Yokai enforces and what it does not
+
+The steer agent is a caller with a shell. Yokai cannot tell it from you, so the table binds through the skill's text, the same way Junji binds an agent. What Yokai itself enforces does not move: the sensors, the contract on disk, and gated phases that halt unless the launch has `--allow-gated`.
+
+To keep a decision out of the agent's reach, keep it out of its tools. A gated phase runs only on `--allow-gated`, so an agent you do not trust with that flag should not steer.
+
+## The result record
+
+`yokai --json` implies `--headless`. Every line of stdout is one JSON object, and the last one is the result:
+
+```json
+{"type":"result","outcome":"halt","code":"recovery-exhausted","phase":"P3","reason":"recovery did not resolve P3 after 3 cycle(s)"}
+```
+
+A script can read it without an agent:
+
+```bash
+yokai --json --max-cost 25 > run.jsonl
+tail -n 1 run.jsonl | jq -r '.code // .outcome'
+```
+
+The fields and every halt code are in [Yokai commands](/en/docs/yokai/cli#result-record).
+
+## What it costs
+
+`--max-cost` and `--max-tokens` count one launch. A steered run can launch again once per phase, so the total can pass the ceiling. The agent's own turns are billed by its harness, outside the ceiling. Ask the agent for the total across launches in its report.
+
+## What can go wrong
+
+- **The run exits with another status and no record.** It could not start: preparation is missing or preflight failed. No phase ran. Read the end of stderr.
+- **The tree is dirty at the next launch.** The output file is inside the repository, or the agent left its fix uncommitted. Move the file out and commit the fix.
+- **The agent starts again after every halt.** It is not following the skill. Stop it, and check that the yokai skill is installed for that agent.
+
+[Run on its own](/en/docs/koi/autonomous) compares the ways to run. [Run troubleshooting](/en/docs/yokai/troubleshooting#halt-codes) lists what to check for each halt code.

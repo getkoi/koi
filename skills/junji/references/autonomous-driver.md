@@ -18,6 +18,10 @@ The project is already planned: `begin` → `plan` → `refine` ran, so the boar
 only loops `next`. Planning, grilling, `iterate`, `review` and `brief` stay with the human. A **fix
 phase** that `/junji review` appended is an ordinary card to the driver.
 
+An agent may also stand where the human stands at yokai's Halts: it starts `yokai --json`, reads the
+halt code and acts by a fixed table. That is the yokai skill's `steer` operation
+(`yokai guidance steer` prints it), not a driver.
+
 `/junji goal` is a different thing: one window asking the harness for a goal that repeats
 `/junji next --subagent`, with no fresh process per phase, no recovery and no cost ceiling.
 

@@ -48,6 +48,8 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | Tool-call row | One stream line per tool call, rewritten in place until it is done, failed or cancelled. |
 | Agent plan | The checklist the agent reports while it works. Not the phase plan. |
 | Halt | The run will not continue: cost ceiling, unapproved gated phase, or a miss with recovery off. |
+| Halt code | The short, stable word every halt carries, such as `gated` or `budget`. The last line of `yokai --json` holds it. |
+| Steer agent | A coding agent that starts a headless run and acts at its halts, by halt code. It fixes causes and passes on a person's decisions. Not part of Yokai. |
 | Sandbox launcher | The host `yokai` that creates the VM and starts the inner supervisor. |
 
 Avoid "step" for any of these. Say act, iteration or rail station, whichever you mean.

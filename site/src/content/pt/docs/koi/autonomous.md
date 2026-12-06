@@ -67,11 +67,23 @@ A recuperação para depois de 3 ciclos em uma fase (`recovery_cycles`), e cada 
 Quando termina, o código de saída diz como:
 
 - `0`: não sobrou fase pronta, ou o `--once` avançou uma fase.
-- `2`: uma parada. O motivo está no stderr, depois de `⚠ halt —`.
+- `2`: uma parada. O motivo está no stderr, depois de `⚠ halt —`. Com `--json`, a última linha do stdout traz também um [código de parada](/docs/yokai/cli#registro-de-resultado) que um script consegue ler.
 - `141`: quem lia a saída padrão fechou o pipe, por exemplo `| head`. O Yokai interrompe a execução, encerra o agente e sai sem mensagem. A próxima execução retoma a fase. Para manter uma execução rodando sem leitor, escreva num arquivo, como na receita com `nohup` abaixo.
 - Outro código diferente de zero: o Yokai não conseguiu começar, por exemplo porque falta preparação ou o preflight falhou. Nenhuma fase rodou.
 
 Mais flags em [Executar fases](/docs/yokai/run) e em [Cockpit e modo headless](/docs/architecture/interfaces).
+
+## Com um agente nas paradas: /yokai steer
+
+Uma execução headless para e espera você. Seu agente de código pode ficar nesse lugar: ele inicia a execução, espera e age a cada parada com as ferramentas que já tem, como chat ou tickets.
+
+```text
+/yokai steer as fases restantes com --max-cost 25. Me pergunte no Slack quando precisar de uma decisão.
+```
+
+O agente lê o código da parada e segue uma tabela fixa. Ele pergunta a você antes de uma fase com aprovação, corrige a causa de uma falha uma vez por fase e inicia de novo, e informa quando o orçamento acaba. Ele nunca edita as verificações e nunca aprova uma fase sozinho. O Yokai continua executando e conferindo cada fase.
+
+[Deixar um agente cuidar das paradas](/docs/yokai/steer) traz a tabela e os limites.
 
 ## Receitas
 
@@ -113,6 +125,13 @@ fi
 
 Os dois pegam qualquer saída diferente de zero. Tanto uma parada (`2`) quanto uma falha ao começar precisam de você.
 
+Para dizer por que parou, rode com `--json` e leia o código na última linha:
+
+```bash
+yokai --json --max-cost 25 > run.jsonl
+tail -n 1 run.jsonl | jq -r '.code // .outcome'
+```
+
 ### Rodar no CI
 
 Um esboço para o GitHub Actions. A branch da execução precisa ter um `.koi/` preparado, já no commit. Adapte a instalação e o login ao seu agente.
@@ -151,7 +170,7 @@ O job falha numa parada, então a execução com erro é o seu sinal. O log most
 ## Onde você entra
 
 - **Uma fase com aprovação.** Você a marcou como dependente da sua aprovação. Leia a fase e autorize: `yokai --allow-gated`, `/junji goal --allow-gated` ou aprovando no chat com `/junji next`. Preparar o Yokai ou importar um plano nunca conta como aprovação.
-- **Uma parada.** Leia o motivo, corrija a causa e rode de novo. A execução continua a partir do status do cartão. Veja [Quando a execução para](/docs/koi/resume).
+- **Uma parada.** Leia o motivo, corrija a causa e rode de novo. A execução continua a partir do status do cartão. Veja [Quando a execução para](/docs/koi/resume). Um [agente steer](/docs/yokai/steer) faz isso em algumas paradas e pergunta a você nas outras.
 - **Um juiz que continua dizendo não.** Os apontamentos dele vão para `.koi/run/FEEDBACK.md` e geram mais uma iteração de Build. Você só os vê se a execução parar, por exemplo no teto de custo.
 - **O fim do quadro.** Teste a mudança você mesmo. Acrescente trabalho com `/junji iterate` ou encerre com `/junji consolidate`. Consolidar sempre precisa de uma pessoa.
 

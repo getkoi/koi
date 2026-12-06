@@ -14,7 +14,7 @@ yokai doctor [--probe]                # read-only checks
 yokai turn <agent> [prompt]           # one agent turn outside a run
 yokai turn --list [agent]             # agents, or one agent's models
 yokai migrate [--prefer legacy|new]   # convert Koi CLI settings
-yokai guidance sensors|assess|sandbox|turn # print the bundled helper rules
+yokai guidance sensors|assess|sandbox|turn|steer # print the bundled helper rules
 ```
 
 There are no `configure`, `sensors` or `assess` subcommands. Preparation happens in the [wizard](/en/docs/yokai/preparation) or through the `/yokai` helper skill.
@@ -65,6 +65,7 @@ All options work with bare `yokai` and with `setup`. `turn` uses only `--repo`, 
 | `--guarded` | none | Halt at each gated phase. This is already the default; the flag remains for old scripts |
 | `--once` | none | Run one phase, then exit |
 | `--headless` | none | Plain text. Also on when stdout is not a terminal |
+| `--json` | none | One JSON object per line on stdout, ending with the [result record](#result-record). Implies `--headless` |
 | `--max-cost <usd>` | none | Stop before a turn once the run has spent this much |
 | `--max-tokens <n>` | none | Same, in tokens, for agents that report no cost |
 | `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi`, `asa` alias `yoru`) |
@@ -72,6 +73,43 @@ All options work with bare `yokai` and with `setup`. `turn` uses only `--repo`, 
 | `--detail` | none | Kept for compatibility; setup always ends with a review |
 
 Exit codes: `0` when the run advanced or completed, `2` on a halt in headless mode, non-zero on a preflight error.
+
+## Result record
+
+With `--json`, every line of stdout is one JSON object. Progress is `{"type":"text","text":"…"}`: the same text as `--headless`, in chunks that may hold part of a line or several. The last line is the result:
+
+```json
+{"type":"result","outcome":"halt","code":"recovery-exhausted","phase":"P3","reason":"recovery did not resolve P3 after 3 cycle(s)"}
+```
+
+| Field | Value |
+| --- | --- |
+| `outcome` | `complete` (no runnable phase is left), `advanced` (`--once` advanced one phase) or `halt` |
+| `code` | The halt code, only on a halt |
+| `phase` | The phase in play, when there was one |
+| `reason` | The sentence a person reads, only on a halt. Its wording can change; the code does not |
+
+- Stderr and the exit codes are the same as without `--json`. Every halt exits `2`.
+- A run that could not start prints no record. No record means no phase ran.
+- `yokai turn` ignores `--json`.
+
+| Halt code | The run stopped because |
+| --- | --- |
+| `gated` | The next phase is gated and the launch had no `--allow-gated` |
+| `board-action` | The board's next action is not `/junji next` |
+| `gate-review-required` | The sensors are missing, or their review does not match them |
+| `assessment-required` | A phase has no tier or no reason |
+| `budget` | The `--max-cost` or `--max-tokens` ceiling is reached |
+| `stall` | A phase made no progress in two runs |
+| `contract-miss` | The card, the commit, the gate or the tree missed, and recovery did not resolve it |
+| `not-converged` | Recovery is off and Build spent its iterations |
+| `recovery-exhausted` | Recovery spent `recovery_cycles` on one phase |
+| `login-required` | The agent asked for a login |
+| `refusal` | The agent refused, and so did the fallback |
+| `turn-failed` | An agent turn failed or timed out |
+| `aborted` | The turn was cancelled |
+
+A published code keeps its meaning. New codes can appear: treat one you do not know as "ask a person". [Let an agent handle the halts](/en/docs/yokai/steer) shows what an agent may do at each one.
 
 `--permission` was removed: the agent always acts without asking for confirmation. Drop the flag from scripts; Yokai rejects it as an unknown option. See [Security and privacy](/en/docs/koi/security).
 

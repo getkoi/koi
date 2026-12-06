@@ -70,11 +70,23 @@ Recovery stops after 3 cycles on one phase (`recovery_cycles`), and each Build a
 When it ends, the exit code says how:
 
 - `0`: no runnable phase is left, or `--once` advanced one phase.
-- `2`: a halt. The reason is on stderr, after `⚠ halt —`.
+- `2`: a halt. The reason is on stderr, after `⚠ halt —`. With `--json`, the last line of stdout also carries a [halt code](/en/docs/yokai/cli#result-record) a script can read.
 - `141`: whatever read stdout closed the pipe, for example `| head`. Yokai stops the run, kills the agent and exits without a message. The next launch picks the phase up again. To keep a run going without a reader, write to a file, as in the `nohup` recipe below.
 - Any other non-zero code: Yokai could not start, for example because preparation is missing or preflight failed. No phase ran.
 
 More flags are in [Run phases](/en/docs/yokai/run) and [Cockpit and headless](/en/docs/architecture/interfaces).
+
+## With an agent at the halts: /yokai steer
+
+A headless run stops and waits for you. Your coding agent can stand in that place: it starts the run, waits, and acts at each halt with the tools it already has, such as chat or tickets.
+
+```text
+/yokai steer the remaining phases with --max-cost 25. Ask me on Slack when you need a decision.
+```
+
+The agent reads the halt code and follows a fixed table. It asks you before a gated phase, fixes the cause of a miss once per phase and starts again, and reports a spent budget. It never edits the checks and never approves a phase itself. Yokai still runs and checks every phase.
+
+[Let an agent handle the halts](/en/docs/yokai/steer) has the table and the limits.
 
 ## Recipes
 
@@ -116,6 +128,13 @@ fi
 
 Both catch every non-zero exit. A halt (`2`) and a failed start both need you.
 
+To say why it stopped, launch with `--json` and read the code from the last line:
+
+```bash
+yokai --json --max-cost 25 > run.jsonl
+tail -n 1 run.jsonl | jq -r '.code // .outcome'
+```
+
 ### Run in CI
 
 A sketch for GitHub Actions. The run's branch must already hold a prepared `.koi/`, committed. Adapt the install and sign-in steps to your agent.
@@ -154,7 +173,7 @@ The job fails on a halt, so the failed run is your signal. Its log shows the rea
 ## Where you come in
 
 - **A gated phase.** You marked it as needing your approval. Read the phase, then authorize it: `yokai --allow-gated`, `/junji goal --allow-gated`, or approve it in the chat with `/junji next`. Preparing Yokai or importing a plan never counts as approval.
-- **A halt.** Read the reason, fix the cause, and launch again. The run continues from the card status. See [When a run stops](/en/docs/koi/resume).
+- **A halt.** Read the reason, fix the cause, and launch again. The run continues from the card status. See [When a run stops](/en/docs/koi/resume). A [steer agent](/en/docs/yokai/steer) can do this for some halts, and asks you for the rest.
 - **A judge that keeps saying no.** Its findings go to `.koi/run/FEEDBACK.md` and drive another Build iteration. You see them only if the run then halts, for example at the cost ceiling.
 - **The end of the board.** Try the change yourself. Add work with `/junji iterate`, or close the run with `/junji consolidate`. Consolidation always needs a person.
 
