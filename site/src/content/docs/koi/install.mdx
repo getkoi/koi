@@ -80,6 +80,8 @@ The setup finds the coding agents on your machine (Claude Code, Codex, Cursor, O
 
 Enter on the second screen installs. Esc before that leaves without changing anything. The setup then shows each step as it runs and ends with a summary and the next command.
 
+<Clip name="koi-setup" />
+
 The screen uses your terminal's colours. Set `NO_COLOR=1` for no colour, and `KOI_REDUCED_MOTION=1` for no animation.
 
 Restart your agent, or reload its skills, if it was already open. Type `/junji` in the agent to confirm it sees the skill.
@@ -111,6 +113,8 @@ In a repository with no Junji run yet, `koi doctor` skips the project checks. Ru
 
 For a quick look, run `koi` with no command. It lists what is installed, marks what is behind and ends with the one command to run next. It changes nothing and does not go online; `koi doctor` remains the full check.
 
+<Clip name="koi-status" />
+
 ## Updates
 
 ```bash
@@ -126,6 +130,10 @@ Sandbox mode needs nothing extra from you. On the first sandbox launch, Yokai do
 ## What can go wrong
 
 - `koi: command not found` after the shell installer. Add `~/.cargo/bin` to your `PATH` and open a new terminal.
+- A step of `koi setup` fails. The screen marks the step, says that the steps after it did not run, and prints the reason below. Fix the cause and run `koi setup` again.
+
+<Clip name="koi-setup-failure" />
+
 - The agent does not recognize `/junji`. The skill was installed for a different agent, or the agent was not restarted. `koi doctor` lists where each agent's skills are.
 - `koi doctor` says a skill's version differs from `koi`. Run `koi update`, or `koi setup --sync` to re-copy the skills at the current version.
 - `yokai doctor` says the agent is not installed. Put the agent's ACP binary on your `PATH`, or run the command it shows, for example `koi agents install claude`. See [Agents](/en/docs/koi/agents).
