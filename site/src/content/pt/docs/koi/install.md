@@ -129,11 +129,11 @@ O modo sandbox não pede nada a mais. Na primeira execução em sandbox, o Yokai
 - `koi: command not found` depois do instalador de shell. Adicione `~/.cargo/bin` ao `PATH` e abra um terminal novo.
 - Uma etapa do `koi setup` falha. A tela marca a etapa, diz que as etapas seguintes não rodaram e mostra o motivo abaixo. Corrija a causa e rode `koi setup` de novo.
 
-<Clip name="koi-setup-failure" />
-
 - O agente não reconhece `/junji`. A skill foi instalada para outro agente, ou o agente não foi reiniciado. O `koi doctor` mostra onde ficam as skills de cada agente.
 - O `koi doctor` diz que a versão de uma skill é diferente da do `koi`. Rode `koi update`, ou `koi setup --sync` para copiar as skills de novo na versão atual.
 - O `yokai doctor` diz que o agente não está instalado. Coloque o binário ACP do agente no seu `PATH` ou rode o comando que ele mostra, por exemplo `koi agents install claude`. Veja [Agentes](/docs/koi/agents).
 - O doctor diz que o agente não está configurado. Faça login pelo próprio agente, por exemplo `claude auth login`, ou `/connect` no OpenCode. O Yokai não tem login próprio.
+
+<Clip name="koi-setup-failure" />
 
 Próximo passo: [Primeira execução](/docs/koi/quickstart).
