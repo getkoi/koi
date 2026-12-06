@@ -6,7 +6,7 @@ description: >-
   hand one prompt to another coding agent with `yokai turn`. Use for /yokai, requests
   to improve checks or assign model tiers, or when the user wants another agent
   (codex, opencode, ...) to do something: an image, a task, a review.
-  Does not plan or execute Junji phases.
+  Planning and running phases is the junji skill.
 license: MIT
 metadata:
   author: matheusps

@@ -8,7 +8,7 @@ driver.
 
 > **Multi-context repo.** [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) is the entry point. This file is the
 > **driver** context. The **method's** own vocabulary lives in
-> [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md).
+> [`docs/junji/CONTEXT.md`](../../docs/junji/CONTEXT.md).
 
 ## Language
 

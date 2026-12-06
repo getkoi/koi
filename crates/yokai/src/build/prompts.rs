@@ -4,6 +4,11 @@ use std::path::Path;
 
 use super::guide::{self, Guide};
 
+/// Boundary shared by every turn that edits files during unattended work.
+pub(crate) const UNATTENDED: &str = include_str!("../../prompts/shared/unattended.md");
+/// How a turn that records progress treats a legacy BACKLOG.md heading.
+pub(crate) const LEGACY_PROGRESS: &str = include_str!("../../prompts/shared/legacy-progress.md");
+
 /// Substitute `{{name}}` placeholders. Unknown placeholders are left unchanged.
 pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     let mut out = template.to_string();
@@ -51,6 +56,8 @@ pub fn seal(phase_id: &str, hww: &str, gated: bool, feedback_abs: &Path) -> Stri
             ("hww", hww),
             ("gated", gated),
             ("feedback", &feedback_abs.display().to_string()),
+            ("unattended", UNATTENDED.trim()),
+            ("legacy_progress", LEGACY_PROGRESS.trim()),
         ],
     )
     .trim()
@@ -81,6 +88,7 @@ pub fn coder(spec: &str, feedback_abs: &Path, guides: &[Guide]) -> String {
             ("guides", &guides_block),
             ("spec", spec.trim()),
             ("feedback", &feedback_abs.display().to_string()),
+            ("unattended", UNATTENDED.trim()),
         ],
     )
     .trim_end()
@@ -105,7 +113,8 @@ mod tests {
     fn plan_stops_before_implement() {
         let p = plan("/hww", false, "P0", "phase-00-<slug>.md");
         assert!(p.contains("PLANNING steps only"));
-        assert!(p.contains("Do NOT implement"));
+        assert!(p.contains("the phase plan as the turn's only change"));
+        assert!(p.contains("nothing is committed"));
     }
 
     #[test]
@@ -142,7 +151,7 @@ mod tests {
     fn build_spec_wraps_plan_body() {
         let p = build_spec("SPECTEXT");
         assert!(p.contains("SPECTEXT"));
-        assert!(p.contains("do NOT commit"));
+        assert!(p.contains("End with the work uncommitted"));
     }
 
     #[test]
@@ -150,7 +159,9 @@ mod tests {
         let p = coder("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[]);
         assert!(p.contains("SPECTEXT"));
         assert!(p.contains("/tmp/FEEDBACK.md"));
-        assert!(p.contains("Do NOT git commit"));
+        assert!(p.contains("do not run `git commit`"));
+        assert!(!p.contains("{{unattended}}"), "{p}");
+        assert!(p.contains("stay as the human approved them"), "{p}");
     }
 
     #[test]
@@ -182,6 +193,18 @@ mod tests {
         let p = seal("P3", "/hww", false, Path::new("/tmp/FEEDBACK.md"));
         assert!(p.contains("Skills"));
         assert!(p.contains("**seal**"));
+        assert!(!p.contains("{{unattended}}") && !p.contains("{{legacy_progress}}"));
+        assert!(p.contains("stay as the human approved them"), "{p}");
+        assert!(p.contains("On a legacy BACKLOG.md"), "{p}");
+    }
+
+    #[test]
+    fn judge_accounts_for_every_acceptance_item() {
+        let p = judge("SPECTEXT");
+        assert!(p.contains("Read every hunk of `git diff`"), "{p}");
+        assert!(p.contains("every acceptance item is either met or named in a finding"));
+        // Severity is defined before the output format asks for it.
+        assert!(p.find("## Severity").unwrap() < p.find("## Output").unwrap());
     }
 
     // ── Secrets check in layers (ADR-0074) ──
@@ -230,6 +253,7 @@ mod tests {
         assert!(p.contains("/tmp/run/FEEDBACK.md"), "{p}");
         assert!(!p.contains("{{feedback}}"), "{p}");
         assert!(p.contains("never the value"), "{p}");
+        assert!(p.contains("`koi board move --outcome"), "{p}");
         // The check runs before anything is marked done.
         assert!(p.find("credentials check").unwrap() < p.find("mark it done").unwrap());
     }
