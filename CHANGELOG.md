@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.10](https://github.com/getkoi/koi/compare/v1.0.0-alpha.9...v1.0.0-alpha.10) (2026-12-06)
+
+
+### Refactoring
+
+* **junji,yokai:** rewrite agent-facing text for the board, with one source per rule ([#151](https://github.com/getkoi/koi/issues/151)) ([bf8db3d](https://github.com/getkoi/koi/commit/bf8db3dfe050fa1aee3c8e8674d723cbf5dffe37))
+
 ## [1.0.0-alpha.9](https://github.com/getkoi/koi/compare/v1.0.0-alpha.8...v1.0.0-alpha.9) (2026-12-05)
 
 
