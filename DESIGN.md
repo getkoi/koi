@@ -50,8 +50,8 @@ The cockpit cannot load fonts or read CSS, so it keeps its own palette in
   SVGs in the site's `public/` folder. Their palette constants are the source of truth for those
   drawings.
 
-`koi setup` draws its own screen with the look in [`crates/koi/src/ui.rs`](crates/koi/src/ui.rs)
-(framework ADR-0016): ANSI slots only, the two koi of the site's pond in braille dots, `NO_COLOR`
+`koi setup` and the bare `koi` status panel draw with the look in [`crates/koi/src/ui.rs`](crates/koi/src/ui.rs)
+(framework ADR-0016/0017): ANSI slots only, the two koi of the site's pond in braille dots, `NO_COLOR`
 for no colour and `KOI_REDUCED_MOTION` for no animation.
 
 Decisions about the terminal palette are ADRs in [`crates/yokai/docs/adr/`](crates/yokai/docs/adr/)

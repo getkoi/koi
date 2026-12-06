@@ -106,6 +106,8 @@ yokai doctor --probe
 
 Em um repositório sem execução do Junji, o `koi doctor` pula as checagens do projeto. Rode `/junji begin` no agente primeiro.
 
+Para uma olhada rápida, rode `koi` sem comando. Ele lista o que está instalado, marca o que está atrasado e termina com o comando a rodar em seguida. Não muda nada e não acessa a rede; o `koi doctor` continua sendo a checagem completa.
+
 ## Atualizações
 
 ```bash

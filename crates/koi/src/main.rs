@@ -11,6 +11,7 @@ mod board;
 mod doctor;
 mod setup;
 mod skills;
+mod status;
 mod ui;
 mod update;
 mod yokai;
@@ -28,11 +29,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
     name = "koi",
     version,
     about = "Install, update and check koi (the junji skill and the yokai driver), and drive a junji board",
-    arg_required_else_help = true
+    long_about = "Install, update and check koi (the junji skill and the yokai driver), and drive a junji board.\n\nWith no command, in a terminal, koi shows what is installed and what to do next."
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -51,10 +52,13 @@ enum Command {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    if !matches!(cli.command, Command::Board(_)) && !matches!(cli.command, Command::Update(_)) {
+    let Some(command) = cli.command else {
+        return bare();
+    };
+    if !matches!(command, Command::Board(_)) && !matches!(command, Command::Update(_)) {
         show_release_notice();
     }
-    let result = match cli.command {
+    let result = match command {
         Command::Board(args) => return board::run(&args),
         Command::Setup(args) => setup::run(&args),
         Command::Update(args) => update::run(&args),
@@ -62,6 +66,23 @@ fn main() -> ExitCode {
         Command::Agents(args) => agents::run(&args),
     };
     match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("Error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `koi` with no command: the status panel for a person at a terminal (framework ADR-0017);
+/// otherwise the help and exit 2, as a missing command always did.
+fn bare() -> ExitCode {
+    use clap::CommandFactory;
+    if !std::io::stdout().is_terminal() {
+        eprintln!("{}", Cli::command().render_long_help());
+        return ExitCode::from(2);
+    }
+    match status::run() {
         Ok(code) => code,
         Err(e) => {
             eprintln!("Error: {e:#}");
