@@ -9,6 +9,7 @@
 mod agents;
 mod board;
 mod doctor;
+mod progress;
 mod setup;
 mod skills;
 mod status;

@@ -40,7 +40,8 @@ different locks (a directory `flock` versus a `.move.lock` file).
    the detected ones and, when none is detected, says so and still lets the user pick; `--yes`
    without `--agent` installs for detected agents only, and when none is detected it fails (exit 1)
    naming the folders and programs it looked for and an example `koi setup --agent claude`.
-5. **Updates are explicit.** `koi update` uses axoupdater with the installers' receipts: it updates
+5. **Updates are explicit.** On a terminal `koi update` is a live screen
+   ([ADR-0018](0018-koi-update-screen.md)). It uses axoupdater with the installers' receipts: it updates
    koi (following prereleases while koi is a prerelease), moves yokai to exactly the same tag, then
    runs the new binary's `koi setup --sync`, which re-copies koi-managed skill folders (real folders,
    not symlinks) whose version differs. With no koi-managed copy it says so (pointing at `koi setup`,

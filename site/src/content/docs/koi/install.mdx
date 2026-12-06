@@ -121,7 +121,7 @@ For a quick look, run `koi` with no command. It lists what is installed, marks w
 koi update
 ```
 
-`koi update` installs the newest release of `koi` and `yokai`, the same version for both, and re-copies the skills `koi setup` installed so they match. It does not touch agents: `koi agents update` updates the ones koi installed, and `koi doctor` says when one has a newer version. While Koi is in alpha, beta or release candidate, it follows prereleases. `koi` and `yokai` mention a newer release at most once a day ("koi X available — run `koi update`"); they never update on their own, and stay quiet in CI, headless runs and the sandbox.
+`koi update` installs the newest release of `koi` and `yokai`, the same version for both, and re-copies the skills `koi setup` installed so they match. On a terminal it shows the three steps as they run, each with what it found (for example `1.0.0-alpha.9 → 1.0.0-alpha.10`), and ends with a summary; Esc during the opening leaves without changing anything, and in a script it prints plain lines. It does not touch agents: `koi agents update` updates the ones koi installed, and `koi doctor` says when one has a newer version. While Koi is in alpha, beta or release candidate, it follows prereleases. `koi` and `yokai` mention a newer release at most once a day ("koi X available — run `koi update`"); they never update on their own, and stay quiet in CI, headless runs and the sandbox.
 
 ## Sandbox mode
 

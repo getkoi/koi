@@ -3,21 +3,19 @@
 //! leaves one line per finished stage in the scrollback.
 
 use super::{steps, tilde, Plan, Runner, Source, Step};
-use crate::ui::{self, accent, bad, bold, ink, mute, ok, span, warn, Pond};
+use crate::progress::{Outcome, Progress};
+use crate::ui::{self, accent, bold, ink, mute, ok, print_above, span, warn, End};
 use crate::VERSION;
-use anyhow::{anyhow, Context as _, Result};
+use anyhow::{anyhow, Result};
 use koi_shared::agents::{Agent, Homes, AGENTS};
 use ratatui::backend::Backend;
-use ratatui::crossterm::cursor::MoveTo;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::{Paragraph, Widget};
-use ratatui::{Frame, Terminal, TerminalOptions, Viewport};
+use ratatui::widgets::Paragraph;
+use ratatui::{Frame, Terminal};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use tachyonfx::{fx, Effect, Interpolation};
 
@@ -38,17 +36,7 @@ pub struct Context<'a> {
     pub location: &'a str,
 }
 
-/// Rows of the live region: the welcome logo plus a margin above and below.
-const HEIGHT: u16 = 16;
-const TAGLINE: &str = "Long engineering work, carried across sessions.";
-/// The logo's width in columns on the welcome screen and in the banner it leaves behind.
-const WELCOME_LOGO: usize = 28;
-const BANNER_LOGO: usize = 20;
 const WELCOME: Duration = Duration::from_millis(3400);
-/// The least width that fits the welcome logo beside its text.
-const WELCOME_WIDTH: u16 = 84;
-/// How long a finished install step stays the active row, so a fast install can be read.
-const STEP_BEAT: Duration = Duration::from_millis(140);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Stage {
@@ -249,129 +237,16 @@ impl Answers {
     }
 }
 
-/// The install as the screen shows it: the worker thread reports each finished step, and the
-/// screen follows no faster than one step per `STEP_BEAT`.
-struct Progress {
-    labels: Vec<(String, String)>,
-    /// How long each finished step took, in order.
-    took: Vec<Duration>,
-    failed: Option<String>,
-    /// Steps shown as finished.
-    shown: usize,
-    last_shown: Instant,
-    from: Receiver<(Duration, Result<(), String>)>,
-}
-
-impl Progress {
-    fn start(plan: &Plan, list: Vec<Step>, homes: &Homes) -> Self {
-        let labels = list
-            .iter()
-            .map(|step| (step.label(), step.detail(homes)))
-            .collect();
-        let (to, from) = mpsc::channel();
-        let mut runner = Runner::new(plan, true);
-        std::thread::spawn(move || {
-            for step in &list {
-                let began = Instant::now();
-                let result = runner.run(step).map_err(|e| format!("{e:#}"));
-                let failed = result.is_err();
-                if to.send((began.elapsed(), result)).is_err() || failed {
-                    break;
-                }
-            }
-        });
-        Self {
-            labels,
-            took: Vec::new(),
-            failed: None,
-            shown: 0,
-            last_shown: Instant::now(),
-            from,
-        }
-    }
-
-    /// Takes in what the worker reported and moves the shown progress one beat.
-    fn tick(&mut self) {
-        while let Ok((took, result)) = self.from.try_recv() {
-            match result {
-                Ok(()) => self.took.push(took),
-                Err(message) => self.failed = Some(message),
-            }
-        }
-        let beat = if ui::reduced_motion() {
-            Duration::ZERO
-        } else {
-            STEP_BEAT
-        };
-        if self.shown < self.took.len() && self.last_shown.elapsed() >= beat {
-            self.shown += 1;
-            self.last_shown = Instant::now();
-        }
-    }
-
-    /// The step that failed and why, once the screen has caught up with it.
-    fn failure(&self) -> Option<(usize, &str)> {
-        match &self.failed {
-            Some(message) if self.shown == self.took.len() => Some((self.shown, message)),
-            _ => None,
-        }
-    }
-
-    fn done(&self) -> bool {
-        self.shown == self.labels.len() && self.last_shown.elapsed() >= Duration::from_millis(400)
-    }
-
-    fn lines(&self, t: Duration) -> Vec<Line<'static>> {
-        let mut lines = Vec::new();
-        for (i, (label, detail)) in self.labels.iter().enumerate() {
-            let label = format!("{label:<32}");
-            lines.push(if i < self.shown {
-                Line::from(vec![
-                    span("  ✓ ", ok()),
-                    span(label, ink()),
-                    span(format!("{detail:<40}"), mute()),
-                    // Copies take a few milliseconds; a time is worth showing from 0.1s.
-                    span(
-                        if self.took[i] >= Duration::from_millis(50) {
-                            ui::secs(self.took[i])
-                        } else {
-                            String::new()
-                        },
-                        mute(),
-                    ),
-                ])
-            } else if i > self.shown {
-                Line::from(vec![span("  · ", mute()), span(label, mute())])
-            } else if self.failure().is_some() {
-                Line::from(vec![
-                    span("  ✗ ", bad()),
-                    span(label, bold()),
-                    span(detail.clone(), mute()),
-                ])
-            } else {
-                Line::from(vec![
-                    span(format!("  {} ", ui::spinner(t)), accent()),
-                    span(label, bold()),
-                    span(detail.clone(), mute()),
-                ])
-            });
-        }
-        let total = self.labels.len().max(1);
-        let mut overall = vec![span("  ", ink())];
-        overall.extend(ui::bar(self.shown as f64 / total as f64, 30));
-        overall.push(span(
-            format!(
-                "  {} of {}   {}",
-                self.shown,
-                self.labels.len(),
-                ui::secs(t)
-            ),
-            mute(),
-        ));
-        lines.push(Line::default());
-        lines.push(Line::from(overall));
-        lines
-    }
+/// Starts the install on a worker thread, one row per step.
+fn install(plan: &Plan, list: Vec<Step>, homes: &Homes) -> Progress {
+    let labels = list
+        .iter()
+        .map(|step| (step.label(), step.detail(homes)))
+        .collect();
+    let mut runner = Runner::new(plan, true);
+    Progress::start(labels, move |i| {
+        runner.run(&list[i]).map(|()| Outcome::default())
+    })
 }
 
 /// The wizard on screen: the answers, the stage, and the clocks that animate it.
@@ -411,7 +286,7 @@ impl<'a> Screen<'a> {
         if stage == Stage::Install {
             let plan = self.answers.plan();
             let list = steps(&plan, self.ctx.homes, self.ctx.location);
-            self.progress = Some(Progress::start(&plan, list, self.ctx.homes));
+            self.progress = Some(install(&plan, list, self.ctx.homes));
         }
     }
 
@@ -444,42 +319,10 @@ impl<'a> Screen<'a> {
         }
     }
 
-    /// What `koi setup` leaves at the top of its output.
-    fn banner(&self, width: u16) -> Vec<Line<'static>> {
-        let title = Line::from(vec![
-            span("koi setup", bold()),
-            span(format!("  {VERSION}"), mute()),
-        ]);
-        let tagline = Line::from(span(TAGLINE, mute()));
-        if (width as usize) < BANNER_LOGO + 5 + TAGLINE.len() {
-            let indent = |line: Line<'static>| {
-                let mut spans = vec![span("  ", ink())];
-                spans.extend(line.spans);
-                Line::from(spans)
-            };
-            return vec![
-                Line::default(),
-                indent(title),
-                indent(tagline),
-                Line::default(),
-            ];
-        }
-        let mut text = vec![Line::default(); BANNER_LOGO / 4 - 1];
-        text.extend([title, tagline]);
-        let mut lines = vec![Line::default()];
-        lines.extend(ui::beside(
-            ui::logo_lines(BANNER_LOGO, Pond::STILL),
-            BANNER_LOGO,
-            text,
-        ));
-        lines.push(Line::default());
-        lines
-    }
-
     /// What a finished stage leaves in the scrollback.
     fn receipt(&self, width: u16) -> Vec<Line<'static>> {
         let (label, value) = match self.stage {
-            Stage::Welcome => return self.banner(width),
+            Stage::Welcome => return ui::banner(width, "koi setup"),
             Stage::Detect => {
                 let found = self.answers.agents.iter().filter(|a| a.found).count();
                 (
@@ -673,58 +516,18 @@ impl<'a> Screen<'a> {
         }
     }
 
-    /// The welcome screen: the two koi swim in and circle while the greeting types itself.
-    fn render_welcome(&self, f: &mut Frame) {
-        let t = self.since.elapsed();
-        let ms = t.as_millis() as u64;
-        let greeting = "Welcome to koi";
-        let typed = (ms.saturating_sub(350) / 45).min(greeting.len() as u64) as usize;
-        let mut first = vec![span(&greeting[..typed], bold())];
-        if typed < greeting.len() {
-            first.push(span("▏", accent()));
-        }
-        let after = |at: u64, line: Line<'static>| if ms > at { line } else { Line::default() };
-        let text = vec![
-            Line::from(first),
-            Line::default(),
-            after(1250, Line::from(span(TAGLINE, ink()))),
-            after(1550, Line::from(span(format!("version {VERSION}"), mute()))),
-            Line::default(),
-            after(
-                2000,
-                Line::from(vec![
-                    span(format!("{} ", ui::spinner(t)), accent()),
-                    span("Setting up", ink()),
-                    span("   enter to skip", mute()),
-                ]),
-            ),
-        ];
-        let rows = text.len() as u16;
-        let area = f.area();
-        let side = WELCOME_LOGO as u16;
-        let (x, y) = if area.width >= WELCOME_WIDTH {
-            let logo = Rect::new(area.x + 3, area.y + 1, side, side / 2).intersection(area);
-            f.render_widget(
-                Paragraph::new(ui::logo_lines(WELCOME_LOGO, Pond::entering(t, WELCOME))),
-                logo,
-            );
-            (
-                logo.right() + 4,
-                logo.y + (side / 2).saturating_sub(rows) / 2,
-            )
-        } else {
-            (area.x + 2, area.y + 1)
-        };
-        let text_area = Rect::new(x, y, area.right().saturating_sub(x), rows);
-        f.render_widget(Paragraph::new(text), text_area.intersection(area));
-    }
-
     fn render(&mut self, f: &mut Frame) {
         let dt = self.last_draw.elapsed();
         self.last_draw = Instant::now();
         let area = f.area();
         let effect_area = if self.stage == Stage::Welcome {
-            self.render_welcome(f);
+            ui::welcome(
+                f,
+                self.since.elapsed(),
+                WELCOME,
+                "Welcome to koi",
+                "Setting up",
+            );
             area
         } else {
             let (title, sub, body, hints) = self.body();
@@ -826,22 +629,6 @@ fn interrupts(code: KeyCode, modifiers: KeyModifiers) -> bool {
     code == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL)
 }
 
-fn print_above<B: Backend>(terminal: &mut Terminal<B>, lines: Vec<Line<'static>>) -> Result<()>
-where
-    B::Error: Send + Sync + 'static,
-{
-    terminal.insert_before(lines.len() as u16, |buf| {
-        Paragraph::new(lines).render(buf.area, buf);
-    })?;
-    Ok(())
-}
-
-/// How the wizard ended: what to leave on screen, and the command's result.
-struct End {
-    lines: Vec<Line<'static>>,
-    result: Result<ExitCode>,
-}
-
 fn drive<B: Backend>(terminal: &mut Terminal<B>, ctx: &Context) -> Result<End>
 where
     B::Error: Send + Sync + 'static,
@@ -850,7 +637,7 @@ where
     let width = terminal.size()?.width;
     if ui::reduced_motion() {
         // No welcome and no detection reveal: say what they would have, then ask.
-        print_above(terminal, screen.banner(width))?;
+        print_above(terminal, ui::banner(width, "koi setup"))?;
         screen.stage = Stage::Detect;
         print_above(terminal, screen.receipt(width))?;
         screen.enter(Stage::Pick);
@@ -891,20 +678,8 @@ where
         }
         if let Some(progress) = &mut screen.progress {
             progress.tick();
-            if let Some((step, message)) = progress.failure() {
-                let label = progress.labels[step].0.clone();
-                let message = message.to_string();
-                return Ok(End {
-                    lines: vec![
-                        Line::default(),
-                        Line::from(vec![span("  ✗ ", bad()), span(label, bold())]),
-                        Line::from(span(
-                            "    the steps after it did not run; the reason is below",
-                            mute(),
-                        )),
-                    ],
-                    result: Err(anyhow!(message)),
-                });
+            if let Some(end) = progress.failed_end() {
+                return Ok(end);
             }
         }
         if !advance && !screen.finished() {
@@ -924,34 +699,16 @@ where
 
 /// Runs the wizard in a live region under the cursor and installs what the user chose.
 pub fn run(ctx: &Context) -> Result<ExitCode> {
-    let mut terminal = ratatui::try_init_with_options(TerminalOptions {
-        viewport: Viewport::Inline(HEIGHT),
-    })
-    .context(
+    ui::live(
         "could not open the terminal for `koi setup`; rerun with --yes to skip the questions",
-    )?;
-    let end = drive(&mut terminal, ctx);
-    let (lines, result) = match end {
-        Ok(end) => (end.lines, end.result),
-        Err(e) => (Vec::new(), Err(e)),
-    };
-    // The last frame replaces the live region, so nothing scrolls at the end; the shell gets
-    // the row right under it.
-    let rows = lines.len() as u16 + 1;
-    let mut top = 0;
-    let drawn = terminal.draw(|f| {
-        top = f.area().y;
-        f.render_widget(Paragraph::new(lines), f.area());
-    });
-    ratatui::restore();
-    drawn?;
-    execute!(std::io::stdout(), MoveTo(0, top + rows))?;
-    result
+        |terminal| drive(terminal, ctx),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::HEIGHT;
     use koi_shared::agents::agent;
     use ratatui::backend::TestBackend;
 
@@ -1159,49 +916,6 @@ mod tests {
     }
 
     #[test]
-    fn the_install_screen_follows_the_worker_and_stops_at_a_failure() {
-        let labels = vec![
-            ("Fetch and verify the skills".to_string(), "x.tar.gz".into()),
-            ("Install the junji skill".to_string(), "~/.claude".into()),
-            ("Install yokai".to_string(), "installer".into()),
-        ];
-        let (to, from) = mpsc::channel();
-        let mut progress = Progress {
-            labels,
-            took: Vec::new(),
-            failed: None,
-            shown: 0,
-            last_shown: Instant::now() - Duration::from_secs(1),
-            from,
-        };
-        let text = |p: &Progress| {
-            p.lines(Duration::ZERO)
-                .iter()
-                .map(|l| {
-                    l.spans
-                        .iter()
-                        .map(|s| s.content.as_ref())
-                        .collect::<String>()
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        assert!(text(&progress).contains("0 of 3"));
-        to.send((Duration::from_millis(1200), Ok(()))).unwrap();
-        to.send((Duration::from_millis(5), Err("disk full".into())))
-            .unwrap();
-        progress.tick();
-        assert_eq!(progress.shown, 1);
-        let shown = text(&progress);
-        assert!(shown.contains("✓ Fetch and verify the skills"), "{shown}");
-        assert!(shown.contains("1.2s"), "{shown}");
-        assert!(shown.contains("✗ Install the junji skill"), "{shown}");
-        assert!(shown.contains("· Install yokai"), "{shown}");
-        assert_eq!(progress.failure(), Some((1, "disk full")));
-        assert!(!progress.done());
-    }
-
-    #[test]
     fn a_plan_runs_through_the_wizards_worker() {
         let machine = Machine::new(&["claude"]);
         let archive = crate::skills::tests::archive(machine.homes.home.as_path());
@@ -1213,13 +927,8 @@ mod tests {
         };
         let list = steps(&plan, &machine.homes, archive.to_str().unwrap());
         assert_eq!(list.len(), 3, "{list:?}");
-        let mut progress = Progress::start(&plan, list, &machine.homes);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while progress.shown < 3 && progress.failed.is_none() && Instant::now() < deadline {
-            progress.last_shown = Instant::now() - Duration::from_secs(1);
-            progress.tick();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let mut progress = install(&plan, list, &machine.homes);
+        crate::progress::tests::settle(&mut progress);
         assert_eq!(progress.failed, None);
         assert_eq!(progress.shown, 3);
         for dir in [".claude/skills", ".agents/skills"] {

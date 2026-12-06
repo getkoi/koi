@@ -118,7 +118,7 @@ Para uma olhada rápida, rode `koi` sem comando. Ele lista o que está instalado
 koi update
 ```
 
-O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. Ele não mexe nos agentes: o `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
+O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. No terminal, ele mostra as três etapas enquanto rodam, cada uma com o que encontrou (por exemplo `1.0.0-alpha.9 → 1.0.0-alpha.10`), e termina com um resumo; Esc durante a abertura sai sem mudar nada, e em um script ele imprime linhas simples. Ele não mexe nos agentes: o `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
 
 ## Modo sandbox
 

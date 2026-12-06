@@ -3,10 +3,27 @@
 //!
 //! Everything here returns ratatui lines and spans; nothing draws or reads the terminal.
 
+use anyhow::{Context as _, Result};
+use ratatui::backend::Backend;
+use ratatui::crossterm::cursor::MoveTo;
+use ratatui::crossterm::execute;
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Widget};
+use ratatui::{DefaultTerminal, Frame, Terminal, TerminalOptions, Viewport};
+use std::process::ExitCode;
 use std::sync::OnceLock;
 use std::time::Duration;
+
+/// Rows of a live region: the welcome logo plus a margin above and below.
+pub const HEIGHT: u16 = 16;
+pub const TAGLINE: &str = "Long engineering work, carried across sessions.";
+/// The logo's width in columns on a welcome screen and in the banner it leaves behind.
+const WELCOME_LOGO: usize = 28;
+const BANNER_LOGO: usize = 20;
+/// The least width that fits the welcome logo beside its text.
+const WELCOME_WIDTH: u16 = 84;
 
 /// Set to a non-empty value to stop animation: no welcome screen, no reveals, a still spinner.
 pub const REDUCED_MOTION_ENV: &str = "KOI_REDUCED_MOTION";
@@ -299,6 +316,132 @@ pub fn beside(
             Line::from(spans)
         })
         .collect()
+}
+
+/// A welcome screen: the two koi swim in and circle for `total` while `greeting` types itself,
+/// then the tagline, the version and what the command is `doing` appear.
+pub fn welcome(f: &mut Frame, t: Duration, total: Duration, greeting: &str, doing: &str) {
+    // The beats were set for the setup's 3.4 seconds; a shorter welcome keeps their proportions.
+    let ms = (t.as_secs_f64() / total.as_secs_f64().max(0.001) * 3400.0) as u64;
+    let typed = (ms.saturating_sub(350) / 45).min(greeting.len() as u64) as usize;
+    let mut first = vec![span(&greeting[..typed], bold())];
+    if typed < greeting.len() {
+        first.push(span("▏", accent()));
+    }
+    let after = |at: u64, line: Line<'static>| if ms > at { line } else { Line::default() };
+    let text = vec![
+        Line::from(first),
+        Line::default(),
+        after(1250, Line::from(span(TAGLINE, ink()))),
+        after(
+            1550,
+            Line::from(span(format!("version {}", crate::VERSION), mute())),
+        ),
+        Line::default(),
+        after(
+            2000,
+            Line::from(vec![
+                span(format!("{} ", spinner(t)), accent()),
+                span(doing.to_string(), ink()),
+                span("   enter to skip", mute()),
+            ]),
+        ),
+    ];
+    let rows = text.len() as u16;
+    let area = f.area();
+    let side = WELCOME_LOGO as u16;
+    let (x, y) = if area.width >= WELCOME_WIDTH {
+        let logo = Rect::new(area.x + 3, area.y + 1, side, side / 2).intersection(area);
+        f.render_widget(
+            Paragraph::new(logo_lines(WELCOME_LOGO, Pond::entering(t, total))),
+            logo,
+        );
+        (
+            logo.right() + 4,
+            logo.y + (side / 2).saturating_sub(rows) / 2,
+        )
+    } else {
+        (area.x + 2, area.y + 1)
+    };
+    let text_area = Rect::new(x, y, area.right().saturating_sub(x), rows);
+    f.render_widget(Paragraph::new(text), text_area.intersection(area));
+}
+
+/// What a command leaves at the top of its output: the still logo beside its name and version.
+pub fn banner(width: u16, command: &str) -> Vec<Line<'static>> {
+    let title = Line::from(vec![
+        span(command.to_string(), bold()),
+        span(format!("  {}", crate::VERSION), mute()),
+    ]);
+    let tagline = Line::from(span(TAGLINE, mute()));
+    if (width as usize) < BANNER_LOGO + 5 + TAGLINE.len() {
+        let indent = |line: Line<'static>| {
+            let mut spans = vec![span("  ", ink())];
+            spans.extend(line.spans);
+            Line::from(spans)
+        };
+        return vec![
+            Line::default(),
+            indent(title),
+            indent(tagline),
+            Line::default(),
+        ];
+    }
+    let mut text = vec![Line::default(); BANNER_LOGO / 4 - 1];
+    text.extend([title, tagline]);
+    let mut lines = vec![Line::default()];
+    lines.extend(beside(
+        logo_lines(BANNER_LOGO, Pond::STILL),
+        BANNER_LOGO,
+        text,
+    ));
+    lines.push(Line::default());
+    lines
+}
+
+/// Prints `lines` into the scrollback, above the live region.
+pub fn print_above<B: Backend>(terminal: &mut Terminal<B>, lines: Vec<Line<'static>>) -> Result<()>
+where
+    B::Error: Send + Sync + 'static,
+{
+    terminal.insert_before(lines.len() as u16, |buf| {
+        Paragraph::new(lines).render(buf.area, buf);
+    })?;
+    Ok(())
+}
+
+/// How a live screen ended: what to leave on screen, and the command's result.
+pub struct End {
+    pub lines: Vec<Line<'static>>,
+    pub result: Result<ExitCode>,
+}
+
+/// Runs `drive` in a live region under the cursor, then leaves its last lines in place.
+/// `unavailable` is what to say when the terminal cannot be opened.
+pub fn live(
+    unavailable: &'static str,
+    drive: impl FnOnce(&mut DefaultTerminal) -> Result<End>,
+) -> Result<ExitCode> {
+    let mut terminal = ratatui::try_init_with_options(TerminalOptions {
+        viewport: Viewport::Inline(HEIGHT),
+    })
+    .context(unavailable)?;
+    let (lines, result) = match drive(&mut terminal) {
+        Ok(end) => (end.lines, end.result),
+        Err(e) => (Vec::new(), Err(e)),
+    };
+    // The last frame replaces the live region, so nothing scrolls at the end; the shell gets
+    // the row right under it.
+    let rows = lines.len() as u16 + 1;
+    let mut top = 0;
+    let drawn = terminal.draw(|f| {
+        top = f.area().y;
+        f.render_widget(Paragraph::new(lines), f.area());
+    });
+    ratatui::restore();
+    drawn?;
+    execute!(std::io::stdout(), MoveTo(0, top + rows))?;
+    result
 }
 
 #[cfg(test)]
