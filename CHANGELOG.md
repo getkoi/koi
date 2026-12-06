@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.11](https://github.com/getkoi/koi/compare/v1.0.0-alpha.10...v1.0.0-alpha.11) (2026-12-06)
+
+
+### Features
+
+* default limits for Build and recovery, live koi setup and update screens, and a koi status panel ([#153](https://github.com/getkoi/koi/issues/153)) ([f4d4c50](https://github.com/getkoi/koi/commit/f4d4c50887889a197871a1d91107b53cee27b7d5))
+
 ## [1.0.0-alpha.10](https://github.com/getkoi/koi/compare/v1.0.0-alpha.9...v1.0.0-alpha.10) (2026-12-06)
 
 
