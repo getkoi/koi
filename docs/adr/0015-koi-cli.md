@@ -34,7 +34,8 @@ different locks (a directory `flock` versus a `.move.lock` file).
    It verifies the archive against `koi-skills.tar.gz.sha256` from the same release and refuses an
    archive whose skills carry another version. `npx skills add` stays an offered
    alternative when Node exists. `--yes` and flags make setup non-interactive; without a terminal and
-   without `--yes` it refuses to guess. Prompts use `inquire`; `NO_COLOR` selects a plain render.
+   without `--yes` it refuses to guess. The interactive screen is described in
+   [ADR-0016](0016-koi-setup-screen.md).
    Setup never installs for an agent nobody chose: the wizard lists every known agent, preselects
    the detected ones and, when none is detected, says so and still lets the user pick; `--yes`
    without `--agent` installs for detected agents only, and when none is detected it fails (exit 1)

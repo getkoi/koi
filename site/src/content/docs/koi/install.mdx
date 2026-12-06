@@ -70,12 +70,17 @@ The installer puts `koi` in `$CARGO_HOME/bin`, which is `~/.cargo/bin` unless yo
 koi setup
 ```
 
-The setup finds the coding agents on your machine (Claude Code, Codex, Cursor, OpenCode, Gemini CLI) and asks:
+The setup finds the coding agents on your machine (Claude Code, Codex, Cursor, OpenCode, Gemini CLI) and asks on two screens:
 
-1. Which agents get the Junji skill. Detected agents are preselected.
-2. Whether to add the optional Yokai helper skill.
-3. Where the skills come from: the `koi-skills.tar.gz` archive of this koi's release (the default, so the skills always match the binary), or `npx skills add getkoi/koi` when Node is installed.
-4. Whether to install `yokai` (default yes). It runs the same release's `yokai-installer.sh`, so `yokai` lands next to `koi` at the same version.
+1. Which agents get the Junji skill. Detected agents are preselected; move with the arrows and toggle with space.
+2. What else to install, each a Yes or No you change with the left and right arrows:
+   - `yokai` (default yes). It runs the same release's `yokai-installer.sh`, so `yokai` lands next to `koi` at the same version.
+   - The optional Yokai helper skill.
+   - Where the skills come from, when Node is installed: the `koi-skills.tar.gz` archive of this koi's release (the default, so the skills always match the binary), or `npx skills add getkoi/koi`.
+
+Enter on the second screen installs. Esc before that leaves without changing anything. The setup then shows each step as it runs and ends with a summary and the next command.
+
+The screen uses your terminal's colours. Set `NO_COLOR=1` for no colour, and `KOI_REDUCED_MOTION=1` for no animation.
 
 Restart your agent, or reload its skills, if it was already open. Type `/junji` in the agent to confirm it sees the skill.
 

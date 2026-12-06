@@ -35,6 +35,7 @@ disposable context windows. It ships as method + runtimes:
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
   - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI, `agents` installer).
+    The wizard's screen is `src/setup/wizard.rs` and its look `src/ui.rs` (framework ADR-0016).
   - `crates/koi-board/` — the one JSON board implementation (status, move, locked atomic edits) that
     `koi board` and yokai share.
   - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs, the daily

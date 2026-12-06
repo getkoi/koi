@@ -1,13 +1,14 @@
 //! `koi setup`: pick coding agents and skills, install them at this koi's version, and
 //! optionally install yokai from the same release. `--yes` and flags make it non-interactive.
 
+mod wizard;
+
 use crate::{skills, yokai, VERSION};
-use anyhow::{bail, Result};
-use inquire::{Confirm, MultiSelect, Select};
+use anyhow::{bail, Context, Result};
 use koi_shared::agents::{self, Agent, Homes};
 use std::io::IsTerminal;
-use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -54,7 +55,7 @@ fn parse_agent(id: &str) -> Result<String, String> {
 }
 
 /// What setup will do.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Plan {
     agents: Vec<Agent>,
     helper: bool,
@@ -88,74 +89,57 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     let installed_yokai = yokai::find().and_then(|p| yokai::version(&p).map(|v| (p, v)));
     let yokai_current = installed_yokai.as_ref().is_some_and(|(_, v)| v == VERSION);
 
-    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    let plan = if args.yes {
-        let chosen = if args.agents.is_empty() {
-            detected.clone()
-        } else {
-            chosen_agents(&args.agents)
-        };
-        if chosen.is_empty() {
-            bail!("{}", no_agent_detected(&homes));
-        }
-        Plan {
-            agents: chosen,
-            helper: !args.no_helper_skill,
-            source: args.source.unwrap_or(Source::Archive),
-            yokai: !args.no_yokai && !yokai_current,
-        }
-    } else if !interactive {
-        bail!("`koi setup` needs a terminal to ask questions; rerun with --yes (and --agent …) to accept the defaults");
-    } else {
-        if crate::no_color() {
-            inquire::set_global_render_config(inquire::ui::RenderConfig::empty());
-        }
-        println!("koi {VERSION} setup\n");
-        match ask(args, &detected, npx, &installed_yokai, &homes)? {
-            Some(plan) => plan,
-            None => {
-                println!("No changes made.");
-                return Ok(ExitCode::SUCCESS);
-            }
-        }
-    };
-    if plan.source == Source::Npx && !npx {
+    if args.source == Some(Source::Npx) && !npx {
         bail!("npx is not on PATH; install Node or use the release archive (--source archive)");
     }
 
-    match plan.source {
-        Source::Archive => {
-            println!("▸ skills from {location}");
-            let unpacked = skills::unpack(&location)?;
-            let mut done = Vec::new();
-            for agent in &plan.agents {
-                let dir = agent.install_dir(&homes);
-                for skill in selected_skills(plan.helper) {
-                    let dest = dir.join(skill.name);
-                    if !done.contains(&dest) {
-                        skills::install(&unpacked.path(&skill), &dir, skill.name)?;
-                        println!(
-                            "✓ {} {VERSION} → {}  ({})",
-                            skill.name,
-                            tilde(&dest, &homes),
-                            agent.name
-                        );
-                        done.push(dest);
-                    }
-                }
-            }
+    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if !args.yes {
+        if !interactive {
+            bail!("`koi setup` needs a terminal to ask questions; rerun with --yes (and --agent …) to accept the defaults");
         }
-        Source::Npx => run_npx(&plan)?,
+        // The wizard asks, installs and reports in its own screen (framework ADR-0016).
+        return wizard::run(&wizard::Context {
+            preselected: &args.agents,
+            detected: &detected,
+            helper: !args.no_helper_skill,
+            yokai: !args.no_yokai,
+            source: args.source,
+            npx,
+            installed_yokai: installed_yokai.as_ref(),
+            homes: &homes,
+            location: &location,
+        });
     }
 
-    if plan.yokai {
-        println!(
-            "▸ installing yokai {VERSION} from {}",
-            yokai::installer_url()
-        );
-        yokai::install()?;
-    } else if let Some((path, version)) = &installed_yokai {
-        println!("✓ yokai {version} at {}", tilde(path, &homes));
+    let chosen = if args.agents.is_empty() {
+        detected.clone()
+    } else {
+        chosen_agents(&args.agents)
+    };
+    if chosen.is_empty() {
+        bail!("{}", no_agent_detected(&homes));
+    }
+    let plan = Plan {
+        agents: chosen,
+        helper: !args.no_helper_skill,
+        source: args.source.unwrap_or(Source::Archive),
+        yokai: !args.no_yokai && !yokai_current,
+    };
+    let mut runner = Runner::new(&plan, false);
+    for step in steps(&plan, &homes, &location) {
+        if let Some(line) = step.announce() {
+            println!("{line}");
+        }
+        runner.run(&step)?;
+        if let Some(line) = step.done(&homes) {
+            println!("{line}");
+        }
+    }
+    if !plan.yokai {
+        if let Some((path, version)) = &installed_yokai {
+            println!("✓ yokai {version} at {}", tilde(path, &homes));
+        }
     }
 
     println!(
@@ -163,6 +147,147 @@ pub fn run(args: &Args) -> Result<ExitCode> {
          Check everything with `koi doctor`; update later with `koi update`."
     );
     Ok(ExitCode::SUCCESS)
+}
+
+/// One thing setup does, in the order it does them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    /// Fetch, verify and unpack the skills archive.
+    Fetch { location: String },
+    /// Copy one skill into one folder, which `agents` read.
+    Skill {
+        skill: agents::Skill,
+        dir: PathBuf,
+        agents: Vec<&'static str>,
+    },
+    /// Install the skills with `npx skills add`.
+    Npx,
+    /// Download and run the yokai installer.
+    Yokai,
+}
+
+/// The steps of `plan`. Agents that read the same folder share one copy per skill.
+fn steps(plan: &Plan, homes: &Homes, location: &str) -> Vec<Step> {
+    let mut steps = Vec::new();
+    match plan.source {
+        Source::Archive => {
+            steps.push(Step::Fetch {
+                location: location.to_string(),
+            });
+            let mut dirs: Vec<(PathBuf, Vec<&'static str>)> = Vec::new();
+            for agent in &plan.agents {
+                let dir = agent.install_dir(homes);
+                match dirs.iter_mut().find(|(d, _)| *d == dir) {
+                    Some((_, names)) => names.push(agent.name),
+                    None => dirs.push((dir, vec![agent.name])),
+                }
+            }
+            for (dir, names) in dirs {
+                for skill in selected_skills(plan.helper) {
+                    steps.push(Step::Skill {
+                        skill,
+                        dir: dir.clone(),
+                        agents: names.clone(),
+                    });
+                }
+            }
+        }
+        Source::Npx => steps.push(Step::Npx),
+    }
+    if plan.yokai {
+        steps.push(Step::Yokai);
+    }
+    steps
+}
+
+impl Step {
+    /// A short name for the wizard's list.
+    fn label(&self) -> String {
+        match self {
+            Step::Fetch { .. } => "Fetch and verify the skills".into(),
+            Step::Skill { skill, .. } if skill.optional => {
+                format!("Install the {} helper skill", skill.name)
+            }
+            Step::Skill { skill, .. } => format!("Install the {} skill", skill.name),
+            Step::Npx => "Install skills with npx".into(),
+            Step::Yokai => format!("Install yokai {VERSION}"),
+        }
+    }
+
+    /// Where it reads from or writes to, for the wizard's list.
+    fn detail(&self, homes: &Homes) -> String {
+        match self {
+            Step::Fetch { location } => match location.rsplit_once('/') {
+                Some((_, file)) => file.to_string(),
+                None => location.clone(),
+            },
+            Step::Skill { dir, agents, .. } => {
+                format!("{}  ({})", tilde(dir, homes), agents.join(", "))
+            }
+            Step::Npx => SKILLS_CLI.into(),
+            Step::Yokai => yokai::INSTALLER.into(),
+        }
+    }
+
+    /// The line `--yes` prints before the step runs.
+    fn announce(&self) -> Option<String> {
+        match self {
+            Step::Fetch { location } => Some(format!("▸ skills from {location}")),
+            Step::Yokai => Some(format!(
+                "▸ installing yokai {VERSION} from {}",
+                yokai::installer_url()
+            )),
+            Step::Skill { .. } | Step::Npx => None,
+        }
+    }
+
+    /// The line `--yes` prints once the step is done.
+    fn done(&self, homes: &Homes) -> Option<String> {
+        match self {
+            Step::Skill { skill, dir, agents } => Some(format!(
+                "✓ {} {VERSION} → {}  ({})",
+                skill.name,
+                tilde(&dir.join(skill.name), homes),
+                agents.join(", ")
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// Runs the steps of one plan, keeping the unpacked archive between them.
+struct Runner {
+    plan: Plan,
+    unpacked: Option<skills::Unpacked>,
+    /// Capture the output of the programs it runs instead of letting them write to the
+    /// terminal (the wizard owns the screen).
+    quiet: bool,
+}
+
+impl Runner {
+    fn new(plan: &Plan, quiet: bool) -> Self {
+        Self {
+            plan: plan.clone(),
+            unpacked: None,
+            quiet,
+        }
+    }
+
+    fn run(&mut self, step: &Step) -> Result<()> {
+        match step {
+            Step::Fetch { location } => self.unpacked = Some(skills::unpack(location)?),
+            Step::Skill { skill, dir, .. } => {
+                let unpacked = self
+                    .unpacked
+                    .as_ref()
+                    .context("the skills archive was not unpacked")?;
+                skills::install(&unpacked.path(skill), dir, skill.name)?;
+            }
+            Step::Npx => run_npx(&self.plan, self.quiet)?,
+            Step::Yokai => yokai::install(self.quiet)?,
+        }
+        Ok(())
+    }
 }
 
 /// Why `--yes` found nothing to install for: the folders and programs detection looked for,
@@ -227,146 +352,6 @@ fn selected_skills(helper: bool) -> Vec<agents::Skill> {
         .collect()
 }
 
-/// The interactive questions. None when the user declines at the end.
-fn ask(
-    args: &Args,
-    detected: &[Agent],
-    npx: bool,
-    installed_yokai: &Option<(std::path::PathBuf, String)>,
-    homes: &Homes,
-) -> Result<Option<Plan>> {
-    if detected.is_empty() {
-        println!(
-            "No coding agent detected (no {} folder, none on PATH).\n\
-             Pick the agents you use; koi installs only for the ones you select.\n",
-            agents::AGENTS
-                .iter()
-                .map(|a| tilde(&a.config_dir(homes), homes))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
-    let labels: Vec<String> = agents::AGENTS
-        .iter()
-        .map(|a| {
-            let state = if detected.contains(a) {
-                "detected"
-            } else {
-                "not detected"
-            };
-            format!(
-                "{} ({state}; skills in {})",
-                a.name,
-                tilde(&a.install_dir(homes), homes)
-            )
-        })
-        .collect();
-    let defaults: Vec<usize> = agents::AGENTS
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| {
-            if args.agents.is_empty() {
-                detected.contains(a)
-            } else {
-                args.agents.iter().any(|id| id == a.id)
-            }
-        })
-        .map(|(i, _)| i)
-        .collect();
-    let picked = MultiSelect::new("Install the junji skill for which agents?", labels.clone())
-        .with_default(&defaults)
-        .with_validator(|chosen: &[inquire::list_option::ListOption<&String>]| {
-            Ok(if chosen.is_empty() {
-                inquire::validator::Validation::Invalid("pick at least one agent".into())
-            } else {
-                inquire::validator::Validation::Valid
-            })
-        })
-        .prompt()?;
-    let chosen: Vec<Agent> = picked
-        .iter()
-        .filter_map(|label| labels.iter().position(|l| l == label))
-        .map(|i| agents::AGENTS[i])
-        .collect();
-
-    let helper = Confirm::new(
-        "Also install the optional yokai helper skill? (sensors, tier assessment, sandbox images)",
-    )
-    .with_default(!args.no_helper_skill)
-    .prompt()?;
-
-    let source = match args.source {
-        Some(source) => source,
-        None if npx => {
-            let archive = format!("koi release archive (skills {VERSION}, matches this koi)");
-            let options = vec![
-                archive.clone(),
-                "npx skills add getkoi/koi (Node; follows the repository's default branch)"
-                    .to_string(),
-            ];
-            if Select::new("Install skills from", options).prompt()? == archive {
-                Source::Archive
-            } else {
-                Source::Npx
-            }
-        }
-        None => Source::Archive,
-    };
-
-    let yokai = match installed_yokai {
-        Some((path, version)) if version == VERSION => {
-            println!(
-                "yokai {version} is already installed at {}",
-                tilde(path, homes)
-            );
-            false
-        }
-        _ if args.no_yokai => false,
-        other => {
-            let what = match other {
-                Some((_, version)) => format!("Update yokai {version} to {VERSION}"),
-                None => format!("Install yokai {VERSION}"),
-            };
-            Confirm::new(&format!(
-                "{what}? (the driver that runs junji phases unattended)"
-            ))
-            .with_default(true)
-            .prompt()?
-        }
-    };
-
-    let plan = Plan {
-        agents: chosen,
-        helper,
-        source,
-        yokai,
-    };
-    println!("\nkoi will:");
-    for agent in &plan.agents {
-        let names: Vec<&str> = selected_skills(plan.helper)
-            .iter()
-            .map(|s| s.name)
-            .collect();
-        println!(
-            "  • install {} for {} in {}",
-            names.join(" + "),
-            agent.name,
-            tilde(&agent.install_dir(homes), homes)
-        );
-    }
-    if plan.yokai {
-        println!(
-            "  • install yokai {VERSION} with {}",
-            yokai::installer_url()
-        );
-    }
-    if Confirm::new("Proceed?").with_default(true).prompt()? {
-        Ok(Some(plan))
-    } else {
-        Ok(None)
-    }
-}
-
 /// `npx skills add` agent names.
 fn npx_agent(id: &str) -> &str {
     match id {
@@ -380,7 +365,7 @@ fn npx_agent(id: &str) -> &str {
 /// fetches whatever is newest (ADR-0073: no unpinned `npx` anywhere).
 pub const SKILLS_CLI: &str = "skills@1.10.1";
 
-fn run_npx(plan: &Plan) -> Result<()> {
+fn run_npx(plan: &Plan, quiet: bool) -> Result<()> {
     let mut cmd = Command::new("npx");
     cmd.args(["--yes", SKILLS_CLI, "add", "getkoi/koi"]);
     for skill in selected_skills(plan.helper) {
@@ -389,6 +374,17 @@ fn run_npx(plan: &Plan) -> Result<()> {
     cmd.args(["--global", "--yes"]);
     for agent in &plan.agents {
         cmd.args(["--agent", npx_agent(agent.id)]);
+    }
+    if quiet {
+        let out = cmd.stdin(Stdio::null()).output()?;
+        if !out.status.success() {
+            bail!(
+                "npx skills add failed ({}); rerun `koi setup --source archive`\n{}",
+                out.status,
+                last_lines(&out.stderr, 12)
+            );
+        }
+        return Ok(());
     }
     println!("▸ {cmd:?}");
     let status = cmd.status()?;
@@ -404,4 +400,11 @@ pub fn tilde(path: &Path, homes: &Homes) -> String {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.display().to_string(),
     }
+}
+
+/// The last `n` non-empty lines of a program's output, for an error message.
+pub fn last_lines(output: &[u8], n: usize) -> String {
+    let text = String::from_utf8_lossy(output);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
 }

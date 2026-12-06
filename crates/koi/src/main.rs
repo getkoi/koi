@@ -11,6 +11,7 @@ mod board;
 mod doctor;
 mod setup;
 mod skills;
+mod ui;
 mod update;
 mod yokai;
 
