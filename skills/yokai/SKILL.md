@@ -3,10 +3,10 @@ name: yokai
 description: >-
   Prepare Yokai execution: create or repair repository-backed sensor checks, assess
   phase model tiers on board cards or in legacy YAML, or prepare sandbox images. Also
-  hand one prompt to another coding agent with `yokai turn`, or steer a headless run:
-  start it, wait, and act at each halt. Use for /yokai, requests to improve checks or
-  assign model tiers, when the user wants another agent (codex, opencode, ...) to do
-  something, or when the user wants you to run the phases unattended and handle halts.
+  hand one prompt to another coding agent with `yokai turn`, or steer a headless run.
+  Use for /yokai, requests to improve checks or assign model tiers, when the user wants
+  another agent (codex, opencode, ...) to do something, or when the user wants you to
+  launch `yokai` unattended and handle its halts.
   Planning and running phases is the junji skill.
 license: MIT
 metadata:
@@ -30,9 +30,8 @@ choices. Read only the reference for the requested operation:
   environment to the selected backend and the actual sensor prerequisites.
 - **turn**: [One agent turn](references/turn.md). Hand one prompt to another coding
   agent, outside any run. Needs no prepared project.
-- **steer**: [Steer a headless run](references/steer.md). Start `yokai --json`, wait for
-  it to exit, and act at each halt by its code. Fix causes and relay a person's
-  decisions; never change the checks or approve a gated phase yourself.
+- **steer**: [Steer a headless run](references/steer.md). Launch `yokai --json`, wait for
+  it to exit, and act at each Halt by its code.
 
 The rest of this file is about the three preparation operations.
 
