@@ -78,15 +78,21 @@ More flags are in [Run phases](/en/docs/yokai/run) and [Cockpit and headless](/e
 
 ## With an agent at the halts: /yokai steer
 
-A headless run stops and waits for you. Your coding agent can stand in that place: it starts the run, waits, and acts at each halt with the tools it already has, such as chat or tickets.
+A headless run stops and waits for you. Your coding agent can wait in your place:
 
 ```text
 /yokai steer the remaining phases. Ask me on Slack when you need a decision.
 ```
 
-The agent reads the halt code and follows a fixed table. It asks you before a gated phase, fixes the cause of a miss once per phase and starts again, and reports a spent budget. It never edits the checks and never approves a phase itself. Yokai still runs and checks every phase.
+The agent starts the run and reads the halt code each time it stops. Then it does one of three things:
 
-[Let an agent handle the halts](/en/docs/yokai/steer) has the table and the limits.
+- **A gated phase:** it asks you for a yes.
+- **A phase that did not pass:** it fixes the cause and starts again, once per phase.
+- **Anything else:** it tells you and waits.
+
+Yokai still runs and checks every phase. The agent never edits the checks and never approves a phase itself.
+
+[Let an agent handle the halts](/en/docs/yokai/steer) has the full table and the limits.
 
 ## Recipes
 
@@ -128,7 +134,7 @@ fi
 
 Both catch every non-zero exit. A halt (`2`) and a failed start both need you.
 
-To say why it stopped, launch with `--json` and read the code from the last line:
+To learn why it stopped, launch with `--json` and read the halt code on the last line:
 
 ```bash
 yokai --json --max-cost 25 > run.jsonl

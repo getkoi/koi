@@ -6,7 +6,7 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 
 ## Códigos de parada
 
-O `yokai --json` termina com um registro de resultado que traz um código de parada. Ache o código aqui e depois a mensagem nas tabelas abaixo.
+Toda parada tem um código de parada. O `yokai --json` mostra o código na última linha do stdout, no registro de resultado. Ache o código nesta tabela e depois a mensagem nas tabelas abaixo.
 
 | Código da parada | Confira primeiro |
 | --- | --- |
@@ -14,7 +14,7 @@ O `yokai --json` termina com um registro de resultado que traz um código de par
 | `board-action` | O `nextAction` em `.koi/run/BOARD.json`. Rode o verbo do Junji indicado ali |
 | `gate-review-required` | Os sensores e a revisão deles, no `yokai setup` |
 | `assessment-required` | Os tiers das fases, no `yokai setup` ou com `/yokai assess` |
-| `budget` | O que a execução gastou. Rode de novo; o teto conta cada execução a partir do zero |
+| `budget` | O que a execução gastou. Rode de novo para continuar. O teto conta cada execução a partir do zero |
 | `stall`, `contract-miss` | [Gate e contrato](#gate-e-contrato) |
 | `not-converged`, `recovery-exhausted` | `.koi/run/FEEDBACK.md` e `.koi/run/saves/`, depois [Build e recuperação](#build-e-recuperação) |
 | `login-required`, `refusal` | [Início do agente e login](#início-do-agente-e-login) |

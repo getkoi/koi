@@ -75,15 +75,21 @@ Mais flags em [Executar fases](/docs/yokai/run) e em [Cockpit e modo headless](/
 
 ## Com um agente nas paradas: /yokai steer
 
-Uma execução headless para e espera você. Seu agente de código pode ficar nesse lugar: ele inicia a execução, espera e age a cada parada com as ferramentas que já tem, como chat ou tickets.
+Uma execução headless para e espera você. Seu agente de código pode esperar no seu lugar:
 
 ```text
 /yokai steer as fases restantes. Me pergunte no Slack quando precisar de uma decisão.
 ```
 
-O agente lê o código da parada e segue uma tabela fixa. Ele pergunta a você antes de uma fase com aprovação, corrige a causa de uma falha uma vez por fase e inicia de novo, e informa quando o orçamento acaba. Ele nunca edita as verificações e nunca aprova uma fase sozinho. O Yokai continua executando e conferindo cada fase.
+O agente inicia a execução e lê o código de parada toda vez que ela para. Depois faz uma de três coisas:
 
-[Deixar um agente cuidar das paradas](/docs/yokai/steer) traz a tabela e os limites.
+- **Fase com aprovação:** pede o seu sim.
+- **Fase que não passou:** corrige a causa e inicia de novo, uma vez por fase.
+- **Qualquer outra parada:** avisa você e espera.
+
+O Yokai continua executando e conferindo cada fase. O agente nunca edita as verificações e nunca aprova uma fase sozinho.
+
+[Deixar um agente cuidar das paradas](/docs/yokai/steer) traz a tabela completa e os limites.
 
 ## Receitas
 
@@ -125,7 +131,7 @@ fi
 
 Os dois pegam qualquer saída diferente de zero. Tanto uma parada (`2`) quanto uma falha ao começar precisam de você.
 
-Para dizer por que parou, rode com `--json` e leia o código na última linha:
+Para saber por que parou, rode com `--json` e leia o código de parada na última linha:
 
 ```bash
 yokai --json --max-cost 25 > run.jsonl

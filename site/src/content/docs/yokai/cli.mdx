@@ -76,7 +76,11 @@ Exit codes: `0` when the run advanced or completed, `2` on a halt in headless mo
 
 ## Result record
 
-With `--json`, every line of stdout is one JSON object. Progress is `{"type":"text","text":"…"}`: the same text as `--headless`, in chunks that may hold part of a line or several. The last line is the result:
+With `--json`, every line of stdout is one JSON object. The run is the same as with `--headless`. Only the format of stdout changes.
+
+Progress lines look like `{"type":"text","text":"…"}`. They carry the same text as `--headless`. One object may hold part of a line, or several lines.
+
+The last line is the result record:
 
 ```json
 {"type":"result","outcome":"halt","code":"recovery-exhausted","phase":"P3","reason":"recovery did not resolve P3 after 3 cycle(s)"}
@@ -87,7 +91,7 @@ With `--json`, every line of stdout is one JSON object. Progress is `{"type":"te
 | `outcome` | `complete` (no runnable phase is left), `advanced` (`--once` advanced one phase) or `halt` |
 | `code` | The halt code, only on a halt |
 | `phase` | The phase in play, when there was one |
-| `reason` | The sentence a person reads, only on a halt. Its wording can change; the code does not |
+| `reason` | The sentence a person reads, only on a halt. The wording can change. The code does not |
 
 - Stderr and the exit codes are the same as without `--json`. Every halt exits `2`.
 - A run that could not start prints no record. No record means no phase ran.
@@ -109,7 +113,9 @@ With `--json`, every line of stdout is one JSON object. Progress is `{"type":"te
 | `turn-failed` | An agent turn failed or timed out |
 | `aborted` | The turn was cancelled |
 
-A published code keeps its meaning. New codes can appear: treat one you do not know as "ask a person". [Let an agent handle the halts](/en/docs/yokai/steer) shows what an agent may do at each one.
+A published code keeps its meaning. New codes can appear, so treat a code you do not know as "ask a person".
+
+[Let an agent handle the halts](/en/docs/yokai/steer) shows what an agent does at each code. [Run troubleshooting](/en/docs/yokai/troubleshooting#halt-codes) shows what you check.
 
 `--permission` was removed: the agent always acts without asking for confirmation. Drop the flag from scripts; Yokai rejects it as an unknown option. See [Security and privacy](/en/docs/koi/security).
 

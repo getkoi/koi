@@ -9,7 +9,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 
 ## Halt codes
 
-`yokai --json` ends with a result record that carries a halt code. Find the code here, then the message in the tables below.
+Every halt has a halt code. `yokai --json` prints it on the last line of stdout, in the result record. Find the code in this table, then the message in the tables below.
 
 | Halt code | Check first |
 | --- | --- |
@@ -17,7 +17,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | `board-action` | `nextAction` in `.koi/run/BOARD.json`. Run the Junji verb it names |
 | `gate-review-required` | The sensors and their review, in `yokai setup` |
 | `assessment-required` | The phase tiers, in `yokai setup` or with `/yokai assess` |
-| `budget` | What the run spent. Launch again; the ceiling counts each launch from zero |
+| `budget` | What the run spent. Launch again to continue. The ceiling counts each launch from zero |
 | `stall`, `contract-miss` | [Gate and contract](#gate-and-contract) |
 | `not-converged`, `recovery-exhausted` | `.koi/run/FEEDBACK.md` and `.koi/run/saves/`, then [Build and recovery](#build-and-recovery) |
 | `login-required`, `refusal` | [Agent start and login](#agent-start-and-login) |
