@@ -5,13 +5,9 @@ order: 40
 kind: reference
 ---
 
-## Install (Koi 1.0 alpha)
+## koi, in your terminal
 
-<!-- x-release-please-start-version -->
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.12/koi-installer.sh | sh
-```
-<!-- x-release-please-end -->
+[Install](/en/docs/koi/install) has the installer and the `koi setup` options.
 
 ```bash
 koi setup                 # pick agents; installs junji, the yokai helper skill, yokai
@@ -25,13 +21,6 @@ koi agents remove claude  # forget an install and delete its files
 koi board status          # the board's next action and selected phase (JSON)
 koi board move            # one workflow step; --outcome "…" from sealing
 yokai doctor --probe      # also check the agent login
-```
-
-`npx skills add getkoi/koi --skill junji` (or `--skill yokai`) installs a skill without `koi setup`. In Claude Code, the skills are also plugins:
-
-```text
-/plugin marketplace add getkoi/koi
-/plugin install junji@getkoi
 ```
 
 ## Junji, in your agent

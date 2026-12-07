@@ -18,7 +18,7 @@ Tori starts one adapter process per turn and shuts it down when the turn ends. N
 
 ## How a turn runs
 
-1. **Resolve the launch.** Yokai tells Tori what to start for the agent name: the agent's own ACP binary on your `PATH`, else the version you installed with `koi agents install`. With neither, the turn fails at once with "not installed" and the install command. Tori checks the launch (an absolute program, at most 64 arguments) and never looks anything up, downloads or installs. See [Agents](/en/docs/koi/agents).
+1. **Resolve the launch.** Yokai tells Tori what to start for the agent name: the agent's own ACP binary on your `PATH`, else the version you installed with `koi agents install`. With neither, the turn fails at once with "not installed" and the install command. Tori checks the launch (an absolute program, at most 64 arguments) and never looks anything up, downloads or installs. See [Agent registry](/en/docs/koi/agent-registry).
 2. **Start the process.** Tori spawns the program directly, without a shell, as its own process group. The process inherits your environment untouched. Its working directory is not changed (the ACP SDK offers no way to set it); the agent gets the repository as the session's `cwd` instead.
 3. **Initialize.** Tori sends `initialize` with protocol version 1 and its `clientInfo` (`tori`, its version, "Tori (koi)"), and advertises one client capability, `subagents`. An agent that answers with another version is refused: "the agent speaks ACP protocol version N; Tori supports version 1". Tori notes the login methods the agent lists. If the adapter exits before it answers, the turn fails as "exited during startup", with the last lines of its error output.
 4. **Open the session.** When there is a session to reattach (an interrupted turn of the same agent and role, a continuation after a partial stop, or a token-savings lane), Tori tries `session/resume` if the agent offers it, else `session/load`, and opens a new session with `session/new` if neither works. A load replays the old conversation; Tori keeps the replay out of the stream. A login error during resume or load is reported as such, not hidden behind a new session. Yokai's session handle gets the session id as soon as it exists.
@@ -126,7 +126,7 @@ Tori follows the newest major release of the ACP Rust SDK (`agent-client-protoco
 
 ## Related pages
 
-- [Agents](/en/docs/koi/agents): where the agent program comes from, and `koi agents`.
+- [Agent registry](/en/docs/koi/agent-registry): where the agent program comes from, and `koi agents`.
 - [Security and privacy](/en/docs/koi/security): what the agent may do, and what is stripped.
 - [Cockpit and headless](/en/docs/architecture/interfaces): how Tori's events are shown.
 - [Yokai decisions](/en/docs/yokai/decisions): ADR-0066 to ADR-0073 record Tori's behaviour.

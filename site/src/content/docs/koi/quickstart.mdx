@@ -1,70 +1,101 @@
 ---
 title: First run
-description: "Plan a change in an existing repository with Junji, run the first phase, and optionally hand the rest to Yokai."
+description: "From zero to a first verified phase: install, paste one message into your agent and check the commit. Then let the rest run on its own."
 order: 20
 kind: tutorial
 ---
 
-This page assumes you have [installed](/en/docs/koi/install) the Junji skill. Starting from an empty repository? Follow the [walkthrough](/en/docs/koi/greenfield) instead.
+You need a Git repository with tests and your coding agent. Pick a small change, one you can check with your own eyes. Starting from an empty repository? Follow the [walkthrough](/en/docs/koi/greenfield) instead.
 
-## Plan and run with Junji
+## 1. Install
 
-Open your coding agent at the repository root and run these verbs in order. They are messages to the agent, not shell commands.
+Run the installer, then `koi setup`, which adds the Junji skill to your agent. [Install](/en/docs/koi/install) has the command.
 
-```text
-/junji begin
-/junji plan Add CSV export to the orders page. Done when a user can download every order, including later pages, and the file opens in a spreadsheet.
-/junji refine
-/junji next
-```
+<Clip name="getting-started" />
 
-1. `begin` creates `.koi/run/` and records what it finds: languages, build and test commands, skills. It decides nothing.
-2. `plan` asks you questions until the change is pinned down, then writes `PLAN.md` and the verification bar in `CONTEXT.md`: the commands every phase must pass.
-3. `refine` splits the plan into phases, saved as cards in `.koi/run/BOARD.json`, and marks irreversible ones as gated.
-4. `next` runs the first phase: it writes the phase plan, implements it, runs every command in the bar and commits.
+## 2. Paste one message
 
-Check the result before you continue:
+Open your agent at the repository root and paste the message below, replacing the bracketed text with your problem and the outcome you want.
+
+<StarterPrompt />
+
+The agent surveys the repository and asks questions until the change is pinned down. Then it shows a plan in phases, with the checks for each one.
+
+Approve the plan and it runs the first phase: it implements it, runs the checks, commits and stops.
+
+## 3. Check the commit
+
+The first phase is your sample. Read the diff, the test output and the board:
 
 ```bash
 git log -1 --stat
 cat .koi/run/BOARD.json
 ```
 
-The first card should show `"status": "done"` with a short outcome, and `nextAction` should be `/junji next`. If the first phase looks right, let the rest run on its own with `/junji goal`. It runs each remaining phase in a fresh subagent and stops at a red check, a gated phase, or the end of the board. You can also keep running `/junji next` one phase at a time. See [Run on its own](/en/docs/koi/autonomous).
+The first card should show `"status": "done"` with a short outcome, and `nextAction` should be `/junji next`.
 
-When every phase is done, try the change yourself. To add more work, use `/junji iterate <request>`. When you accept the result, `/junji consolidate` writes the final document to your repository and removes `.koi/run/`.
+## 4. Let the rest run
 
-## Hand the remaining phases to Yokai
+Happy with it? Send this in the same chat and go do something else:
 
-With [Yokai installed](/en/docs/koi/install#3-run-koi-setup) and the agent signed in, run this from the same repository:
+```text
+/junji goal
+```
+
+The agent runs each remaining phase in a fresh subagent and checks it before moving on. It stops, and shows why, only in three cases: a check fails, a phase is gated, or no phase is left.
+
+`goal` needs an agent with long-running goals and subagents. Without them, send `/junji next` for each phase. [Run on its own](/en/docs/koi/autonomous) compares the paths.
+
+## 5. Try it and close
+
+When the phases are done, try the change yourself.
+
+- Something missing? `/junji iterate <request>` adds phases.
+- Looks good? `/junji consolidate` writes the final document to your repository and removes `.koi/run/`.
+
+## The same path, verb by verb
+
+The message in step 2 asks the agent for four Junji verbs. You can also send each one and stop in between:
+
+| Verb | What it does |
+| --- | --- |
+| `/junji begin` | Creates `.koi/run/` and records what it finds: languages, build and test commands, skills. It decides nothing |
+| `/junji plan <change>` | Asks questions until the change is pinned down. Then it writes `PLAN.md` and the verification bar in `CONTEXT.md`: the commands every phase must pass |
+| `/junji refine` | Splits the plan into phases, saved as cards in `.koi/run/BOARD.json`, and marks irreversible ones as gated |
+| `/junji next` | Runs one phase: it writes the phase plan, implements it, runs every command in the bar and commits |
+
+A good request for `plan` says what changes and when it is done:
+
+```text
+/junji plan Add CSV export to the orders page. Done when a user can download every order, including later pages, and the file opens in a spreadsheet.
+```
+
+The [Junji tutorial](/en/docs/junji/guide) walks through every verb in one run.
+
+## Hand the phases to Yokai
+
+Yokai runs the same phases outside the chat, with several agents, a judge after every change and a cost ceiling. See [what Yokai adds](/en/docs/yokai#what-yokai-adds-to-junji).
+
+With [Yokai installed](/en/docs/koi/install#3-run-koi-setup) and the [agent set up](/en/docs/koi/agents), run this from the same repository:
 
 ```bash
 yokai setup --once
 ```
 
-Setup opens a wizard. With one model on the host it has three steps:
+The wizard asks for the agent, the model and the environment, opens the checks for you to review, and ends at Start run. `--once` runs a single phase and stops, so you can inspect the first commit. [Prepare a project](/en/docs/yokai/preparation) explains each step.
 
-1. Configuration. Choose the agent, the model and the environment (host or sandbox).
-2. Checks. Existing sensor scripts open for review. With none yet, choose Propose with the agent, write them yourself, or Continue without checks. Read them, then choose Approve and test. It saves the checks only if every one passes.
-3. Review and start. Choose Start run. Save and exit keeps the settings without starting a phase.
-
-A sandbox adds an Environment step. Different models per tier add a Phases step, where each phase gets a tier.
-
-`--once` runs a single phase and stops, so you can inspect the first commit. Once you trust it, a bare `yokai` reuses the saved settings and runs the remaining phases on its own until a gated phase, a halt, or the end of the board. `yokai --headless` does the same without the cockpit.
+Once you trust it, let Yokai go on until a gated phase, a halt, or the end of the board:
 
 ```bash
 yokai                   # run the remaining phases with saved settings
-yokai setup             # reopen the wizard
-yokai doctor --probe    # check tools and the agent's login
+yokai --headless        # the same, without the cockpit
 ```
-
-The machine running Yokai does not need the Junji skill. Yokai reads the files Junji wrote.
 
 ## What can go wrong
 
-- `plan` keeps asking questions. That is the point: it stops when no open question could change the implementation. Answer them, or say which ones to defer.
-- A command in the bar fails during `next`. The phase stays `building` and nothing is committed. Fix the cause in the same chat, or run `next` again. Junji never weakens the bar to pass.
-- Setup reports a missing check, such as "no test command". Add the real check to the project, often as its own phase with `/junji next`, then return to setup. Yokai will not invent a passing script.
+- The agent keeps asking questions. That is the point: `plan` stops when no open question could change the implementation. Answer them, or say which ones to defer.
+- A check fails in the first phase. The phase stays `building` and nothing is committed. Fix the cause in the same chat, or send `/junji next` again. Junji never weakens the bar to pass.
+- Yokai's setup reports a missing check, such as "no test command". Add the real check to the project, often as its own phase, then return to setup. Yokai will not invent a passing script.
 - Yokai halts at a gated phase. That is the default. Review the phase, then relaunch with `--allow-gated` if you approve it.
 
 ## Cards to read next

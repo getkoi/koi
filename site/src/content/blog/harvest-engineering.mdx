@@ -1,6 +1,6 @@
 ---
 title: Harvest Engineering
-description: "A crop-cycle rhythm for long engineering work with koi: plan with the agent, leave the phases running, and step in only when you are called."
+description: "A method for long work with coding agents: agree on the proofs first, let the phases run, and come back to test the result."
 publishedAt: 2026-09-02
 author: matheusps
 coverImage: /blog/harvest-engineering/01-fertile-soil.webp
@@ -12,130 +12,26 @@ tags:
   - yokai
 ---
 
-Every week the finance team adds up the previous week’s sales. Today someone copies orders from the store into a spreadsheet, one page at a time.
+There are two common ways to work with a coding agent. In the first, I watch the chat and approve every step, and the agent moves only while I look. In the second, I ask for everything at once and find out at the end what it understood.
 
-I want to hand that whole change to an agent: pick a week, download its orders, total the sales. And I don’t want to sit watching the chat while it works.
+I use a third, with the rhythm of a crop. I call it **Harvest Engineering**: I work at the start and at the end, and the middle grows on its own.
 
-The way I’ve found has the rhythm of a field. I call it **Harvest Engineering**:
+## The idea
 
-- **I prepare and plant.** The team and I agree on the outcome, the limits and the checks.
-- **The field grows on its own.** The agent works phase by phase, and each phase proves itself before the next one starts.
-- **I harvest.** I try the result and find out whether it solves the problem for the people who’ll use it.
-
-<figure class="harvest-figure">
-<figcaption>One delivery cycle</figcaption>
-<div class="harvest-cycle">
-<strong>Plan with the agent</strong>
-<span aria-hidden="true">↓</span>
-<strong>The phases run on their own</strong>
-<span aria-hidden="true">↓</span>
-<strong>Try the result</strong>
-<small class="harvest-return"><b aria-hidden="true">↰</b> If something is missing, add a phase and let it run</small>
-<small>↓ Result accepted</small>
-<strong>Consolidate</strong>
-</div>
-</figure>
-
-I can hand off this much at once because the checks were agreed up front. The agent never needs me to say “keep going.”
-
-## Prepare the ground
-
-![A rabbit in a straw hat hoes the soil of a terraced rice field. A row of stakes marks the plot.](/blog/harvest-engineering/01-fertile-soil.webp)
-
-Before planning, I get the project to a state another developer or agent can reproduce:
-
-1. Open the project.
-2. Place a test order.
-3. Find the command that runs the existing tests.
-
-On a new project, getting this far can be a piece of work in its own right.
-
-## Find the question that matters
-
-![By the light of a paper lantern, a rabbit studies a field map. Small paper flags mark the planting rows.](/blog/harvest-engineering/02-walk-the-field.webp)
-
-A good question before the plan saves a fix after it. I ask the person who uses the spreadsheet:
-
-> What happens when the week’s orders span two pages?
-
-Their answer changes what we need to test.
-
-<figure class="harvest-figure">
-<figcaption>Which orders belong in the file?</figcaption>
-<ol class="harvest-path">
-<li><strong>The filter finds</strong><span>Three orders for the week: A, B, and C.</span></li>
-<li><strong>The screen splits</strong><span>A and B on the first page. C on the second.</span></li>
-<li><strong>The CSV includes</strong><span>A, B, and C in one file, whichever page is open.</span></li>
-</ol>
-</figure>
-
-I don’t always have to ask:
-
-- If the answer is already documented, I go straight to planning.
-- If the open question is about the code, I use `/junji research`, for example to find where the date filter is applied.
-
-## Plan in phases
-
-![An otter plants rice seedlings in rows while a rabbit checks their order against an unrolled scroll.](/blog/harvest-engineering/03-plant-the-seeds.webp)
-
-First, the boundary. This cycle exports every order in the selected date range as a CSV. Scheduling a weekly email can wait.
-
-Then, the phases. With [Junji](/en/docs/junji), that’s three commands:
-
-- `begin` surveys the repository.
-- `plan` chooses an approach.
-- `refine` breaks the work into phases.
-
-Each phase carries the check that proves it:
-
-| Phase | How we’ll know it works |
-| --- | --- |
-| P1. Fetch the orders in the date range | Given three orders inside the range and one outside, the query returns exactly the expected three, even across page boundaries. |
-| P2. Generate the CSV | A test reads the generated file back and recovers the original values, including a name containing a comma. |
-| P3. Connect the export to the orders page | With a date filter applied, clicking export downloads a file containing the orders for that period. |
-
-This is where I save the most time. If I spot the pagination gap now, I fix one line of the plan. Once everything is built, the same oversight means reworking the query, the file and the tests.
-
-None of these phases is gated, because nothing in the export is hard to undo. A migration on production data would be different: I’d mark that phase gated, and the run would stop there until I approved it.
-
-## Let it run
-
-![At night, a fox watches the young rice plants. Behind it, a rabbit writes at a low desk in an open pavilion.](/blog/harvest-engineering/04-let-it-grow.webp)
-
-Once the plan is approved, I hand off the phases. There are two ways.
-
-**In my agent’s chat**, it’s one line:
-
-```text
-/junji goal --until P3
-```
-
-The agent runs each phase in a fresh subagent and reads the board again before it starts the next.
-
-**Outside the chat**, for longer runs, I start [Yokai](/en/docs/koi/autonomous) in a terminal, on a server or in CI:
-
-```bash
-yokai --headless --max-cost 10
-```
-
-Yokai adds three things:
-
-- a judge that reviews each change;
-- recovery when a phase misses its checks;
-- a ceiling on what the run may spend.
-
-Either way, I go and do something else. If a test finds only the orders from the first page, the phase stays open and the agent keeps working on the query without me. If I want to work in the same project meanwhile, I use a separate worktree.
+- **Plant.** I agree with the agent on the goal, the limit and the test for each phase.
+- **Let it grow.** The agent runs phase by phase, without me.
+- **Harvest.** I use the result the way its users will, and I decide whether it solves the problem.
 
 <figure class="diagram" aria-labelledby="dg-loop-caption">
 <figcaption id="dg-loop-caption">Who is in the loop</figcaption>
 <div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-loop-caption">
 <svg viewBox="0 0 560 184" width="560" height="184" role="img" aria-labelledby="dg-loop-title dg-loop-desc">
-<title id="dg-loop-title">Your time and Koi’s time across one cycle</title>
-<desc id="dg-loop-desc">A timeline of one cycle in two rows, you and Koi. You and Koi plan together. Then Koi runs phases P1 to P3 on its own while you are free for other work. When the delivery is ready, Koi calls you and you try it. You find a problem, and Koi runs the fix, P4, on its own. Finally you and Koi consolidate the run together.</desc>
+<title id="dg-loop-title">Your time and the agent’s time across one cycle</title>
+<desc id="dg-loop-desc">A timeline of one cycle in two rows, you and the agent. You and the agent plan together. Then the agent runs phases P1 to P3 on its own while you are free for other work. When the delivery is ready, the agent calls you and you try it. You find a problem, and the agent runs the fix, P4, on its own. Finally you and the agent consolidate the run together.</desc>
 <defs><marker id="dg-loop-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
 <text class="dg-note is-start" x="72" y="16">time →</text>
 <text class="dg-label is-start" x="0" y="56">You</text>
-<text class="dg-label is-start" x="0" y="120">Koi</text>
+<text class="dg-label is-start" x="0" y="120">Agent</text>
 <rect class="dg-box" x="72" y="32" width="72" height="48" rx="4"/>
 <rect class="dg-box" x="72" y="96" width="72" height="48" rx="4"/>
 <text class="dg-note" x="240" y="56">free for other work</text>
@@ -157,75 +53,152 @@ Either way, I go and do something else. If a test finds only the orders from the
 </div>
 </figure>
 
-Koi doesn’t send me notifications. When it needs me, it stops and says why. Three things bring me back:
+The method does not depend on a tool. It needs an agent that can run tests, and three agreements.
 
-- **A gated phase.** The run waits for my approval before it starts that phase.
-- **A halt.** A check stays red, or the run reaches its cost ceiling. `/junji goal` reports the reason in the chat. Headless Yokai prints it and exits with code `2`, which I wire to a notification of my own.
-- **A delivery ready to try.** No phase is left, and Koi points at `/junji consolidate`. It never runs that step on its own.
+**The proof comes first.** Each phase leaves the plan with the test that says when it is finished. The agent does not need to ask whether it is done, because the test answers.
 
-## Harvest and check
+<figure class="diagram" aria-labelledby="dg-proof-caption">
+<figcaption id="dg-proof-caption">Each phase proves its own work</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-proof-caption">
+<svg viewBox="0 0 560 136" width="560" height="136" role="img" aria-labelledby="dg-proof-title dg-proof-desc">
+<title id="dg-proof-title">A phase and its test</title>
+<desc id="dg-proof-desc">The agent runs a phase and then runs the test agreed for it. If the test passes, the phase closes and the next one starts. If it fails, the phase stays open and the agent fixes the work.</desc>
+<defs><marker id="dg-proof-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="64" y="48">Phase</text>
+<path class="dg-line" d="M132 48H212" marker-end="url(#dg-proof-head)"/>
+<rect class="dg-box is-solid" x="216" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="48">Phase test</text>
+<path class="dg-line" d="M348 48H428" marker-end="url(#dg-proof-head)"/>
+<text class="dg-note" x="388" y="32">passed</text>
+<rect class="dg-box" x="432" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="496" y="48">Next phase</text>
+<path class="dg-line is-dashed" d="M280 76V104H64V76" marker-end="url(#dg-proof-head)"/>
+<text class="dg-note" x="172" y="120">failed: the agent fixes it</text>
+</svg>
+</div>
+</figure>
+
+**The agent calls by exception.** It interrupts me in only three situations: a phase that is hard to undo needs my approval, a test stays red after the retries, or the delivery is ready.
+
+**The harvest is mine.** Tests prove what was agreed. What nobody agreed on shows up only when I use the result, and whatever I find becomes a new phase of the same cycle.
+
+## One cycle, step by step
+
+The example is a change nobody wants to get wrong. The shop charges cards through an old payment provider, and I want to move to a new one without the customer noticing.
+
+### 1. Prepare the soil
+
+![A rabbit in a straw hat hoes the soil of a terraced rice field. A row of stakes marks the plot.](/blog/harvest-engineering/01-fertile-soil.webp)
+
+Before planning, I confirm that the project works: I open the shop, make a purchase in the test environment and run the tests it already has. If the agent cannot repeat those three steps, it cannot prove anything later.
+
+### 2. Walk the field
+
+![By the light of a paper lantern, a rabbit studies a field map. Small paper flags mark the planting rows.](/blog/harvest-engineering/02-walk-the-field.webp)
+
+A question asked now saves a fix later. I ask the person who runs customer support:
+
+> What happens to a refund for a purchase made through the old provider?
+
+The answer is that a customer can ask for a refund for 90 days, so the old provider has to keep answering. It becomes a test: an old purchase is refunded through the old provider.
+
+### 3. Plant
+
+![An otter plants rice seedlings in rows while a rabbit checks their order against an unrolled scroll.](/blog/harvest-engineering/03-plant-the-seeds.webp)
+
+First, the limit. In this cycle, only cards move, and the new provider sits behind a switch that is off. Bank transfers wait for another cycle.
+
+Then, the phases, each with its own proof:
+
+| Phase | How to know it is done |
+| --- | --- |
+| P1. Charge through the new provider | In the test environment, a purchase is approved, and a declined card shows the error to the customer. |
+| P2. Receive the payment confirmation | The same confirmation, delivered twice, marks the order as paid only once. |
+| P3. Refund | A new purchase is refunded through the new provider, and an old purchase through the old one. |
+
+This is the cheapest moment to be wrong. If the plan forgot refunds for old purchases, I fix one line. After everything is built, the same omission shows up only when a customer does not get their money back.
+
+None of these phases needs approval, because the switch lets me undo everything. Deleting the old provider's data would be different: I would mark the phase, and the run would stop there until I authorize it.
+
+### 4. Let it grow
+
+![At night, a fox watches the young rice plants. Behind it, a rabbit writes at a low desk in an open pavilion.](/blog/harvest-engineering/04-let-it-grow.webp)
+
+I hand over the phases and go do something else. If the duplicated confirmation marks the order as paid twice, the phase stays open and the agent keeps fixing it, without me.
+
+### 5. Harvest
 
 ![A rabbit inspects a rice sheaf grain by grain beside a stack of sheaves with paper tags.](/blog/harvest-engineering/05-harvest.webp)
 
-This time I’m called in because the export is ready. I do what the finance team would do:
+The three phases closed. I turn the switch on in the test environment and buy the way a customer would.
 
-1. Ask for a summary with `/junji brief`.
-2. Filter a week and download the file.
-3. Open it in the spreadsheet application the team uses.
+Every test passed, but on the card statement the charge shows the company's legal name and not the shop's name. A customer who does not recognize a charge disputes it. No test caught this, because no test looked at the statement.
 
-Suppose every check passed but the amounts come through as text. The orders are all there, yet someone still has to convert the entire column before adding up sales.
+I describe the problem as a new phase, the agent fixes it on its own and I repeat the purchase. When the shop's name shows on the statement, I accept the delivery.
 
-No test caught it, because no test opened the file in the team’s spreadsheet. The discovery belongs to the same cycle, so I describe it as a new phase:
-
-```text
-/junji iterate When I open the CSV in the team's spreadsheet, the amounts
-come through as text. I need to sum the sales column without converting it by hand.
-```
-
-From there:
-
-1. I send `/junji goal` again, and the fix runs on its own like the other phases.
-2. I open the new file and try the sum again.
-3. Once I accept the result, I run `/junji consolidate` myself.
-
-That last step always needs a person. Junji records the deliverable in the project’s documentation and closes the current run.
-
-## Carry the lesson forward
+### 6. Care for the field
 
 ![A rabbit repairs an irrigation gate with a wooden mallet. An open notebook rests on a stone nearby.](/blog/harvest-engineering/06-care-for-the-field.webp)
 
-Every cycle leaves something for the next. From this one I’d keep:
+Each cycle leaves the field better for the next one. From this one, I keep the list of test cards and a note about the name on the statement. When bank transfers get their turn, that name goes into the plan as a test.
 
-- a small reference file;
-- a note on how the team imports the amounts.
+## How to apply it with Koi
 
-Next time someone changes an export, we’ll know what to check. On another project, the useful change might be a more representative test or a missing setup instruction.
+[Koi](/en/docs) is the tool I use for this cycle, and it has two parts. [Junji](/en/docs/junji) keeps the plan and the phases in files in the repository. [Yokai](/en/docs/koi/autonomous) runs the phases unattended, in a terminal, on a server or in CI.
 
-To budget a cycle, I put my time and the machine’s time side by side:
-
-<figure class="harvest-figure">
-<figcaption>Your time and the machine’s time by stage</figcaption>
-<dl class="harvest-budget harvest-split">
-<dt>Investigate</dt>
-<dd><b>You</b><i class="effort-half effort-optional" aria-hidden="true"></i><span>0–½</span></dd>
-<dd><b>Koi</b><i class="effort-one effort-optional is-machine" aria-hidden="true"></i><span>0–1</span></dd>
-<dt>Plan</dt>
-<dd><b>You</b><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
-<dd><b>Koi</b><i class="effort-one is-machine" aria-hidden="true"></i><span>1</span></dd>
-<dt>Run the phases</dt>
-<dd><b>You</b><i class="effort-none" aria-hidden="true"></i><span>0</span></dd>
-<dd><b>Koi</b><i class="effort-two is-machine" aria-hidden="true"></i><span>2</span></dd>
-<dt>Try and fix</dt>
-<dd><b>You</b><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
-<dd><b>Koi</b><i class="effort-half is-machine" aria-hidden="true"></i><span>½</span></dd>
-</dl>
+<figure class="diagram" aria-labelledby="dg-apply-caption">
+<figcaption id="dg-apply-caption">The cycle with Junji and Yokai</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-apply-caption">
+<svg viewBox="0 0 560 408" width="560" height="408" role="img" aria-labelledby="dg-apply-title dg-apply-desc">
+<title id="dg-apply-title">The messages of one cycle between you, Junji and Yokai</title>
+<desc id="dg-apply-desc">You ask Junji for begin, plan and refine, and Junji returns the phases, each with its test. You start Yokai, which runs phases P1 to P3 on its own and tells you when the delivery is ready. You test it, describe what was missing with iterate and start Yokai again. When phase P4 is ready and you accept the result, you run consolidate in Junji.</desc>
+<defs><marker id="dg-apply-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box is-solid" x="0" y="8" width="144" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="72" y="32">You</text>
+<rect class="dg-box" x="208" y="8" width="144" height="48" rx="4"/>
+<text class="dg-label" x="280" y="32">Junji</text>
+<rect class="dg-box" x="416" y="8" width="144" height="48" rx="4"/>
+<text class="dg-label" x="488" y="32">Yokai</text>
+<path class="dg-line" d="M72 60V400"/>
+<path class="dg-line" d="M280 60V400"/>
+<path class="dg-line" d="M488 60V400"/>
+<text class="dg-note" x="176" y="84">begin, plan, refine</text>
+<path class="dg-line" d="M76 96H276" marker-end="url(#dg-apply-head)"/>
+<text class="dg-note" x="176" y="116">phases with tests</text>
+<path class="dg-line is-dashed" d="M276 128H76" marker-end="url(#dg-apply-head)"/>
+<text class="dg-note" x="384" y="148">yokai --headless</text>
+<path class="dg-line" d="M76 160H484" marker-end="url(#dg-apply-head)"/>
+<rect class="dg-box" x="440" y="176" width="96" height="48" rx="4"/>
+<text class="dg-note" x="488" y="200">P1 → P3</text>
+<text class="dg-note" x="384" y="244">delivery ready</text>
+<path class="dg-line is-dashed" d="M484 256H76" marker-end="url(#dg-apply-head)"/>
+<text class="dg-note" x="176" y="276">iterate</text>
+<path class="dg-line" d="M76 288H276" marker-end="url(#dg-apply-head)"/>
+<text class="dg-note" x="384" y="308">yokai --headless</text>
+<path class="dg-line" d="M76 320H484" marker-end="url(#dg-apply-head)"/>
+<text class="dg-note" x="384" y="340">P4 ready</text>
+<path class="dg-line is-dashed" d="M484 352H76" marker-end="url(#dg-apply-head)"/>
+<text class="dg-note" x="176" y="372">consolidate</text>
+<path class="dg-line" d="M76 384H276" marker-end="url(#dg-apply-head)"/>
+</svg>
+</div>
 </figure>
 
-How to read it:
+Each step of the cycle has a command:
 
-- **Running the phases** is the biggest share of the cycle, but it’s machine time. I step in only if a gated phase or a halt calls me.
-- **Planning and trying** are my shares. That’s where the question the tests can’t answer lives: can the team add up sales in the spreadsheet?
-- **Investigating** earns a share only when an open question could change the plan.
-- **Preparing the environment** and tending the project between cycles sit outside the budget.
+| Step | In Koi |
+| --- | --- |
+| Walk the field | `/junji research`, to find where the code calls the old provider |
+| Plant | `/junji begin`, `/junji plan` and `/junji refine` |
+| Let it grow | `/junji goal --until P3` in the chat, or `yokai --headless --max-cost 10` outside it |
+| Harvest | `/junji brief` for the summary, `/junji iterate` to describe what was missing |
+| Care for the field | `/junji consolidate` |
 
-To try a first cycle, pick a small change whose outcome you can check yourself. The [getting-started guide](/en/getting-started) walks you through the first phase and then lets the rest run on its own.
+The three agreements are there too:
+
+- **The proof.** Each phase on the board carries its test. In Yokai, a judge also reviews every change.
+- **The exception.** A phase marked for approval makes the run wait. When it stops on a red test or on the spending ceiling, headless Yokai exits with code `2`, which I connect to a notification.
+- **The harvest.** Koi never runs `/junji consolidate` on its own. That step records the delivery in the project's documentation and always belongs to a person.
+
+To start, pick a small change whose result you can check yourself. The [first phase guide](/en/docs/koi/quickstart) sets up that first cycle and lets the rest run on its own.

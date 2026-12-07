@@ -45,9 +45,9 @@ Um instalador coloca o comando `koi` na sua máquina. Depois, `koi setup` instal
 
 ## 1. Instale um agente de código
 
-Instale um dos agentes que o Yokai aceita e entre na sua conta nele: Claude Code, Codex, Cursor CLI, OpenCode ou Google Antigravity. Se você só usa o Junji, qualquer agente que carregue skills funciona. O `koi setup` também conhece o Gemini CLI.
+Instale um agente de código e entre na sua conta nele. Para usar só o Junji, serve qualquer agente que carregue skills. O Yokai aceita Claude Code, Codex, Cursor CLI, OpenCode e Google Antigravity.
 
-O Yokai inicia o binário ACP do agente a partir do seu `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent`, `opencode`). Se ele não estiver lá, instale do registry ACP depois de instalar o koi, por exemplo `koi agents install claude`. Uma execução nunca baixa um agente sozinha. [Agentes](/docs/koi/agents) traz a lista, as regras de checksum e onde ficam as instalações. [Comandos do Yokai](/docs/yokai/cli#login-dos-agentes) mostra como cada agente faz login.
+O Yokai também precisa do programa ACP do agente, que você instala depois do koi. [Configurar o agente](/docs/koi/agents) mostra a instalação e o login de cada um.
 
 ## 2. Instale o koi
 
@@ -69,30 +69,45 @@ koi setup
 
 O setup encontra os agentes de código da sua máquina (Claude Code, Codex, Cursor, OpenCode, Gemini CLI) e pergunta em duas telas:
 
-1. Quais agentes recebem a skill Junji. Os agentes encontrados já vêm marcados; mova com as setas e marque com espaço.
+1. Quais agentes recebem a skill Junji. Os agentes encontrados já vêm marcados. Mova com as setas e marque com espaço.
 2. O que mais instalar, cada item um Sim ou Não que você troca com as setas esquerda e direita:
    - O `yokai` (padrão: sim). Ele roda o `yokai-installer.sh` da mesma release, então o `yokai` fica ao lado do `koi`, na mesma versão.
    - A skill auxiliar do Yokai, opcional.
-   - De onde vêm as skills, quando o Node está instalado: do arquivo `koi-skills.tar.gz` da release deste koi (o padrão, para que as skills sempre combinem com o binário) ou de `npx skills add getkoi/koi`.
+   - De onde vêm as skills, quando o Node está instalado. O padrão é o arquivo `koi-skills.tar.gz` da release deste koi, para que as skills sempre combinem com o binário. A outra opção é `npx skills add getkoi/koi`.
 
 Enter na segunda tela instala. Esc antes disso sai sem mudar nada. Depois o setup mostra cada passo enquanto roda e termina com um resumo e o próximo comando.
 
 <Clip name="koi-setup" />
 
-A tela usa as cores do seu terminal. Defina `NO_COLOR=1` para tirar as cores e `KOI_REDUCED_MOTION=1` para tirar as animações.
-
 Se o agente já estava aberto, reinicie-o ou recarregue as skills. Digite `/junji` no agente para confirmar que ele vê a skill.
 
-Em scripts e CI, aceite os padrões sem perguntas: `koi setup --yes`. Escolha agentes com `--agent claude --agent codex`, pule partes com `--no-helper-skill` ou `--no-yokai` e aponte para um arquivo local com `--skills-archive <caminho>`. Sem terminal, o `koi setup` não tenta adivinhar e pede `--yes`. O setup só instala para os agentes que detectou ou que você indicou: se não achar nenhum (sem `~/.claude`, `~/.codex`, `~/.cursor`, `~/.config/opencode` ou `~/.gemini`, e sem programa de agente no `PATH`), o assistente ainda deixa você escolher, e o `koi setup --yes` para e pede `--agent`, por exemplo `koi setup --yes --agent claude`.
+A tela usa as cores do seu terminal. Defina `NO_COLOR=1` para tirar as cores e `KOI_REDUCED_MOTION=1` para tirar as animações.
 
-No Claude Code, você ainda pode instalar as skills como plugins. Junji, Yokai e este site ficam em um repositório só, o [getkoi/koi](https://github.com/getkoi/koi), que também é o marketplace de plugins:
+### Em scripts e CI
+
+O `koi setup --yes` aceita os padrões sem perguntar. Sem terminal, o `koi setup` não tenta adivinhar e pede `--yes`.
+
+| Opção | O que faz |
+| --- | --- |
+| `--agent claude --agent codex` | Escolhe os agentes que recebem as skills |
+| `--no-helper-skill` | Pula a skill auxiliar do Yokai |
+| `--no-yokai` | Pula o binário `yokai` |
+| `--skills-archive <caminho>` | Usa um arquivo de skills local |
+
+O setup só instala para os agentes que detectou ou que você indicou. Ele detecta um agente pela pasta dele (`~/.claude`, `~/.codex`, `~/.cursor`, `~/.config/opencode` ou `~/.gemini`) ou pelo programa no `PATH`.
+
+Se não acha nenhum, o assistente ainda deixa você escolher. Já o `koi setup --yes` para e pede `--agent`, por exemplo `koi setup --yes --agent claude`.
+
+### Sem o koi setup
+
+`npx skills add getkoi/koi --skill junji` (ou `--skill yokai`) instala uma skill em qualquer agente. No Claude Code, as skills também são plugins. O marketplace é o repositório [getkoi/koi](https://github.com/getkoi/koi), o mesmo do Junji, do Yokai e deste site:
 
 ```text
 /plugin marketplace add getkoi/koi
 /plugin install junji@getkoi
 ```
 
-`npx skills add getkoi/koi --skill junji` (ou `--skill yokai`) também funciona com qualquer agente. O Junji continua precisando do `koi` para os comandos de quadro: quando o `koi` falta, a skill para e mostra o comando de instalação acima, e só edita o quadro à mão se você recusar.
+Nos dois casos, o Junji continua precisando do `koi` para os comandos de quadro. Quando o `koi` falta, a skill para e mostra o comando de instalação. Ela só edita o quadro à mão se você recusar.
 
 ## 4. Confira a instalação
 
@@ -100,15 +115,23 @@ No Claude Code, você ainda pode instalar as skills como plugins. Junji, Yokai e
 koi doctor
 ```
 
-Ele mostra as versões do `koi` e do `yokai` e se elas batem, as skills instaladas em cada agente e suas versões comparadas à do `koi`, e problemas de `PATH`, como uma cópia antiga escondendo a nova. Dentro de um projeto Junji, também mostra o progresso do quadro e roda o `yokai doctor`, que confere o Git, o agente e o adaptador, os arquivos da execução e a revisão do gate. Nada é alterado. Para conferir também o login:
+O `koi doctor` não altera nada. Ele mostra:
+
+- As versões do `koi` e do `yokai`, e se elas batem.
+- As skills instaladas em cada agente, com a versão comparada à do `koi`.
+- Problemas de `PATH`, como uma cópia antiga escondendo a nova.
+
+Dentro de um projeto Junji, ele também mostra o progresso do quadro e roda o `yokai doctor`. Esse confere o Git, o agente e o adaptador, os arquivos da execução e a revisão do gate.
+
+Em um repositório sem execução do Junji, as checagens do projeto são puladas. Rode `/junji begin` no agente primeiro.
+
+Para conferir também o login do agente:
 
 ```bash
 yokai doctor --probe
 ```
 
-Em um repositório sem execução do Junji, o `koi doctor` pula as checagens do projeto. Rode `/junji begin` no agente primeiro.
-
-Para uma olhada rápida, rode `koi` sem comando. Ele lista o que está instalado, marca o que está atrasado e termina com o comando a rodar em seguida. Não muda nada e não acessa a rede; o `koi doctor` continua sendo a checagem completa.
+Para uma olhada rápida, rode `koi` sem comando. Ele lista o que está instalado, marca o que está atrasado e termina com o comando a rodar em seguida. Ele não muda nada e não acessa a rede, então o `koi doctor` continua sendo a checagem completa.
 
 <Clip name="koi-status" />
 
@@ -118,22 +141,26 @@ Para uma olhada rápida, rode `koi` sem comando. Ele lista o que está instalado
 koi update
 ```
 
-O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. No terminal, ele mostra as três etapas enquanto rodam, cada uma com o que encontrou (por exemplo `1.0.0-alpha.9 → 1.0.0-alpha.10`), e termina com um resumo; Esc durante a abertura sai sem mudar nada, e em um script ele imprime linhas simples. Ele não mexe nos agentes: o `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
+O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois. Depois copia de novo as skills que o `koi setup` instalou, para que combinem.
+
+- No terminal, ele mostra as três etapas enquanto rodam, cada uma com o que encontrou (por exemplo `1.0.0-alpha.9 → 1.0.0-alpha.10`), e termina com um resumo. Esc durante a abertura sai sem mudar nada.
+- Em um script, ele imprime linhas simples.
+- Ele não mexe nos agentes. O `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova.
+- Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões.
+
+O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
 
 ## Modo sandbox
 
-O modo sandbox não pede nada a mais. Na primeira execução em sandbox, o Yokai baixa da release do GitHub o `yokai` para Linux da mesma versão, confere o sha256 e guarda uma cópia. `yokai doctor` mostra qual cópia será usada. Veja [Modo sandbox](/docs/architecture/sandbox#binários-linux).
+O modo sandbox não pede nada a mais. Na primeira execução em sandbox, o Yokai baixa da release do GitHub o `yokai` para Linux da mesma versão, confere o sha256 e guarda uma cópia. `yokai doctor` mostra qual cópia será usada. Veja [Sandboxes](/docs/yokai/sandbox#binários-linux).
 
 ## O que pode dar errado
 
 - `koi: command not found` depois do instalador de shell. Adicione `~/.cargo/bin` ao `PATH` e abra um terminal novo.
 - Uma etapa do `koi setup` falha. A tela marca a etapa, diz que as etapas seguintes não rodaram e mostra o motivo abaixo. Corrija a causa e rode `koi setup` de novo.
 
-- O agente não reconhece `/junji`. A skill foi instalada para outro agente, ou o agente não foi reiniciado. O `koi doctor` mostra onde ficam as skills de cada agente.
-- O `koi doctor` diz que a versão de uma skill é diferente da do `koi`. Rode `koi update`, ou `koi setup --sync` para copiar as skills de novo na versão atual.
-- O `yokai doctor` diz que o agente não está instalado. Coloque o binário ACP do agente no seu `PATH` ou rode o comando que ele mostra, por exemplo `koi agents install claude`. Veja [Agentes](/docs/koi/agents).
-- O doctor diz que o agente não está configurado. Faça login pelo próprio agente, por exemplo `claude auth login`, ou `/connect` no OpenCode. O Yokai não tem login próprio.
-
 <Clip name="koi-setup-failure" />
+
+Para os outros sintomas, como o agente não reconhecer `/junji` ou o doctor apontar versões diferentes, veja [Problemas de instalação](/docs/koi/troubleshooting).
 
 Próximo passo: [Primeira execução](/docs/koi/quickstart).

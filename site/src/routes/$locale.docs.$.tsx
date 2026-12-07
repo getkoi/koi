@@ -1,4 +1,5 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import { overviewTopic } from "../lib/handbook";
 import { Doc } from "../pages/Docs";
 import { locale } from "../lib/page-head";
 import { metadata, paths, structured, words } from "../lib/site";
@@ -19,6 +20,8 @@ export const Route = createFileRoute("/$locale/docs/$")({
   loader: async ({ params }) => {
     const lang = locale(params.locale),
       id = params._splat;
+    if (id === overviewTopic)
+      throw redirect({ to: "/$locale/docs", params: { locale: lang } });
     const topic = catalog[lang].find((t) => t.id === id);
     if (!topic) throw notFound();
     const card = portraitOf(topic.id);

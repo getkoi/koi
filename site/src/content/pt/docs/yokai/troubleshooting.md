@@ -48,9 +48,10 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 
 ## Início do agente e login
 
+Se o agente não está instalado, veja [Configurar o agente](/docs/koi/agents#se-não-funcionar).
+
 | Mensagem ou sintoma | Causa | Correção |
 | --- | --- | --- |
-| `` `…` is not installed (… no registry install); run `koi agents install …` `` | O binário ACP do agente não está no `PATH` e o koi não o instalou. Uma execução nunca baixa um agente | Rode o comando mostrado ou coloque o binário do próprio agente no `PATH`. Veja [Agentes](/docs/koi/agents) |
 | `` `…` (the adapter for `…`) no longer exists; reinstall it `` | O agente instalado foi apagado depois que o Yokai o resolveu | Rode `koi agents install <nome>` de novo |
 | `` the agent adapter for `…` exited during startup ``, com linhas `stderr:` | O adaptador saiu antes do handshake do ACP, muitas vezes por falta de login ou instalação quebrada | Leia as linhas `stderr:`. Rode o agente uma vez à mão |
 | `` `…` needs a login before it can run … yokai stopped without retrying `` | O agente respondeu *authentication required*. O yokai para na hora: sem nova tentativa, sem outro candidato, sem outro agente | Faça login pelo próprio agente (a mensagem diz como; veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)) e rode `yokai` de novo. A mensagem lista os métodos de login quando o agente os envia |

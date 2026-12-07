@@ -11,12 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LocaleIndexRouteImport } from './routes/$locale.index'
 import { Route as LocaleAuthorRouteImport } from './routes/$locale.author'
-import { Route as LocaleGettingStartedRouteImport } from './routes/$locale.getting-started'
 import { Route as LocalePricingRouteImport } from './routes/$locale.pricing'
 import { Route as LocaleRecipesRouteImport } from './routes/$locale.recipes'
 import { Route as LocaleDocsIndexRouteImport } from './routes/$locale.docs.index'
 import { Route as LocaleDocsSplatRouteImport } from './routes/$locale.docs.$'
 import { Route as LocaleStoriesIndexRouteImport } from './routes/$locale.stories.index'
+import { Route as LocaleStoriesGuidesAndSensorsRouteImport } from './routes/$locale.stories.guides-and-sensors'
 import { Route as LocaleStoriesHarvestEngineeringRouteImport } from './routes/$locale.stories.harvest-engineering'
 import { Route as LocaleStoriesKoiPathsRouteImport } from './routes/$locale.stories.koi-paths'
 
@@ -28,11 +28,6 @@ const LocaleIndexRoute = LocaleIndexRouteImport.update({
 const LocaleAuthorRoute = LocaleAuthorRouteImport.update({
   id: '/$locale/author',
   path: '/$locale/author',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LocaleGettingStartedRoute = LocaleGettingStartedRouteImport.update({
-  id: '/$locale/getting-started',
-  path: '/$locale/getting-started',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LocalePricingRoute = LocalePricingRouteImport.update({
@@ -60,6 +55,12 @@ const LocaleStoriesIndexRoute = LocaleStoriesIndexRouteImport.update({
   path: '/$locale/stories/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LocaleStoriesGuidesAndSensorsRoute =
+  LocaleStoriesGuidesAndSensorsRouteImport.update({
+    id: '/$locale/stories/guides-and-sensors',
+    path: '/$locale/stories/guides-and-sensors',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const LocaleStoriesHarvestEngineeringRoute =
   LocaleStoriesHarvestEngineeringRouteImport.update({
     id: '/$locale/stories/harvest-engineering',
@@ -74,11 +75,11 @@ const LocaleStoriesKoiPathsRoute = LocaleStoriesKoiPathsRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/$locale/author': typeof LocaleAuthorRoute
-  '/$locale/getting-started': typeof LocaleGettingStartedRoute
   '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/recipes': typeof LocaleRecipesRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
+  '/$locale/stories/guides-and-sensors': typeof LocaleStoriesGuidesAndSensorsRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
   '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
   '/$locale/docs/': typeof LocaleDocsIndexRoute
@@ -86,11 +87,11 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/$locale/author': typeof LocaleAuthorRoute
-  '/$locale/getting-started': typeof LocaleGettingStartedRoute
   '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/recipes': typeof LocaleRecipesRoute
   '/$locale': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
+  '/$locale/stories/guides-and-sensors': typeof LocaleStoriesGuidesAndSensorsRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
   '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
   '/$locale/docs': typeof LocaleDocsIndexRoute
@@ -99,11 +100,11 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/$locale/author': typeof LocaleAuthorRoute
-  '/$locale/getting-started': typeof LocaleGettingStartedRoute
   '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/recipes': typeof LocaleRecipesRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
+  '/$locale/stories/guides-and-sensors': typeof LocaleStoriesGuidesAndSensorsRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
   '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
   '/$locale/docs/': typeof LocaleDocsIndexRoute
@@ -113,11 +114,11 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/$locale/author'
-    | '/$locale/getting-started'
     | '/$locale/pricing'
     | '/$locale/recipes'
     | '/$locale/'
     | '/$locale/docs/$'
+    | '/$locale/stories/guides-and-sensors'
     | '/$locale/stories/harvest-engineering'
     | '/$locale/stories/koi-paths'
     | '/$locale/docs/'
@@ -125,11 +126,11 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$locale/author'
-    | '/$locale/getting-started'
     | '/$locale/pricing'
     | '/$locale/recipes'
     | '/$locale'
     | '/$locale/docs/$'
+    | '/$locale/stories/guides-and-sensors'
     | '/$locale/stories/harvest-engineering'
     | '/$locale/stories/koi-paths'
     | '/$locale/docs'
@@ -137,11 +138,11 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/$locale/author'
-    | '/$locale/getting-started'
     | '/$locale/pricing'
     | '/$locale/recipes'
     | '/$locale/'
     | '/$locale/docs/$'
+    | '/$locale/stories/guides-and-sensors'
     | '/$locale/stories/harvest-engineering'
     | '/$locale/stories/koi-paths'
     | '/$locale/docs/'
@@ -150,11 +151,11 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   LocaleAuthorRoute: typeof LocaleAuthorRoute
-  LocaleGettingStartedRoute: typeof LocaleGettingStartedRoute
   LocalePricingRoute: typeof LocalePricingRoute
   LocaleRecipesRoute: typeof LocaleRecipesRoute
   LocaleIndexRoute: typeof LocaleIndexRoute
   LocaleDocsSplatRoute: typeof LocaleDocsSplatRoute
+  LocaleStoriesGuidesAndSensorsRoute: typeof LocaleStoriesGuidesAndSensorsRoute
   LocaleStoriesHarvestEngineeringRoute: typeof LocaleStoriesHarvestEngineeringRoute
   LocaleStoriesKoiPathsRoute: typeof LocaleStoriesKoiPathsRoute
   LocaleDocsIndexRoute: typeof LocaleDocsIndexRoute
@@ -175,13 +176,6 @@ declare module '@tanstack/react-router' {
       path: '/$locale/author'
       fullPath: '/$locale/author'
       preLoaderRoute: typeof LocaleAuthorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/$locale/getting-started': {
-      id: '/$locale/getting-started'
-      path: '/$locale/getting-started'
-      fullPath: '/$locale/getting-started'
-      preLoaderRoute: typeof LocaleGettingStartedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$locale/pricing': {
@@ -219,6 +213,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleStoriesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$locale/stories/guides-and-sensors': {
+      id: '/$locale/stories/guides-and-sensors'
+      path: '/$locale/stories/guides-and-sensors'
+      fullPath: '/$locale/stories/guides-and-sensors'
+      preLoaderRoute: typeof LocaleStoriesGuidesAndSensorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$locale/stories/harvest-engineering': {
       id: '/$locale/stories/harvest-engineering'
       path: '/$locale/stories/harvest-engineering'
@@ -238,11 +239,11 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   LocaleAuthorRoute: LocaleAuthorRoute,
-  LocaleGettingStartedRoute: LocaleGettingStartedRoute,
   LocalePricingRoute: LocalePricingRoute,
   LocaleRecipesRoute: LocaleRecipesRoute,
   LocaleIndexRoute: LocaleIndexRoute,
   LocaleDocsSplatRoute: LocaleDocsSplatRoute,
+  LocaleStoriesGuidesAndSensorsRoute: LocaleStoriesGuidesAndSensorsRoute,
   LocaleStoriesHarvestEngineeringRoute: LocaleStoriesHarvestEngineeringRoute,
   LocaleStoriesKoiPathsRoute: LocaleStoriesKoiPathsRoute,
   LocaleDocsIndexRoute: LocaleDocsIndexRoute,

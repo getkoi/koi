@@ -62,7 +62,7 @@ Cada promessa abaixo é pequena o bastante para ser conferida por um teste.
 | Não envia telemetria | O koi não informa nada sobre você, o seu código ou as suas execuções. A única chamada de rede dele é a checagem de release, abaixo. |
 | Não faz chamadas de rede pelo Tori | O Tori inicia o programa do agente que recebe e conversa com ele pela entrada e saída padrão. Não tem código de rede, download nem instalação. |
 | Remove sequências de controle do terminal | Cores, títulos de janela, movimentos de cursor e limpezas de tela saem da saída do agente antes que ela chegue ao seu terminal, a um log de CI ou a um arquivo da execução. Quebras de linha e tabulações ficam. O texto do agente nunca controla o seu terminal. |
-| Instala agentes só com checksum conferido | O `koi agents install` recusa um agente que não consegue verificar, e uma execução nunca baixa, instala ou atualiza um. Veja [Agentes](/docs/koi/agents). |
+| Instala agentes só com checksum conferido | O `koi agents install` recusa um agente que não consegue verificar, e uma execução nunca baixa, instala ou atualiza um. Veja [Registry de agentes](/docs/koi/agent-registry). |
 | Lembra os agentes de manter credenciais fora dos commits | Quatro camadas de prompt em cada fase. Veja [A checagem de segredos, com franqueza](#a-checagem-de-segredos-com-franqueza). |
 
 ### O único arquivo que o Tori grava

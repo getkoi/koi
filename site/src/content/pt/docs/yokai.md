@@ -15,19 +15,28 @@ O Yokai executa as fases que o Junji preparou, uma por vez, por meio de um agent
 
 ## Quando usar
 
-Use o Yokai quando o plano estiver revisado, as fases estiverem no quadro e você quiser que elas rodem sozinhas em um terminal, em um servidor ou no CI. Ele serve para execuções durante a noite, migrações longas e jobs de CI. Quando precisa de você, ele para e mostra o motivo: uma fase com aprovação, uma parada ou o fim do quadro. Para uma única fase que você quer acompanhar de perto, `/junji next` no agente é mais simples, e o `/junji goal` executa várias no chat do agente. [Rodar sozinho](/docs/koi/autonomous) compara os dois.
+Use o Yokai quando o plano estiver revisado, as fases estiverem no quadro e você quiser que elas rodem sozinhas em um terminal, em um servidor ou no CI. Ele serve para execuções durante a noite, migrações longas e jobs de CI.
 
-O Yokai é um programa em Rust, o comando `yokai`. Funciona com Claude Code, Codex, Cursor CLI, OpenCode e Google Antigravity, e com outros agentes do registry ACP ([Agentes](/docs/koi/agents)). Ele não precisa da skill Junji instalada: lê os arquivos que o Junji escreveu.
+Quando precisa de você, ele para e mostra o motivo: uma fase com aprovação, uma parada ou o fim do quadro.
 
-## O que ele acrescenta ao Junji
+Para uma única fase que você quer acompanhar de perto, o `/junji next` no agente é mais simples, e o `/junji goal` executa várias no chat. [Rodar sozinho](/docs/koi/autonomous) compara os dois.
 
-- Um segundo turno de agente, o juiz, revisa cada mudança antes do Seal.
-- As verificações rodam como scripts revisados que o próprio Yokai executa, então o agente não consegue relatar um sucesso que não teve.
-- Cada fase pode usar um modelo diferente, escolhido pelo tier.
-- Falhas de registro, como um commit esquecido, são corrigidas automaticamente.
-- As execuções podem acontecer em uma sandbox Linux criada a partir de um Dockerfile do seu repositório.
+O Yokai é um programa em Rust, o comando `yokai`. Ele não precisa da skill Junji instalada, porque lê os arquivos que o Junji escreveu.
 
-[Como o Yokai executa uma fase](/docs/architecture/phases) explica o mecanismo.
+## O que o Yokai acrescenta ao Junji
+
+O Junji sozinho usa um agente, e esse mesmo agente escreve o código e roda as verificações. O Yokai separa esses papéis:
+
+| Vantagem | Na prática |
+| --- | --- |
+| Vários agentes e modelos | O Yokai fala com os agentes por ACP: Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity e outros do [registry](/docs/koi/agent-registry). Cada fase e cada papel usa o par que você escolher, então você distribui custo e habilidade: um modelo barato nas fases mecânicas, um forte nas difíceis |
+| Juiz depois do coder | Um segundo turno, somente leitura, revisa cada mudança. O que ele bloqueia volta ao coder na iteração seguinte, antes do commit |
+| Guias antes, sensores depois | Os mesmos guias entram em todo turno do coder, antes de ele agir. Depois, os sensores decidem se a fase passou: são scripts revisados que o próprio Yokai roda, então o agente não consegue relatar um sucesso que não teve |
+| Recuperação | Falhas de registro, como um commit esquecido, são corrigidas sozinhas. Nas outras, um turno diagnostica a causa antes de a execução parar |
+| Limites | Teto de custo, de tokens e de iterações por execução |
+| Fora do chat | Roda em um terminal, em um servidor ou no CI, e pode usar uma sandbox Linux criada a partir de um Dockerfile do seu repositório |
+
+[Agentes e modelos](/docs/yokai/models) mostra como dividir os tiers. [Como o Yokai executa uma fase](/docs/architecture/phases) explica o mecanismo.
 
 ## Por onde começar
 

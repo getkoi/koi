@@ -40,16 +40,11 @@ If the machine loses power, the next `yokai` launch continues on its own from th
 
 ## Headless in practice
 
-Headless is how a run goes on with nobody at the terminal: CI jobs, remote machines, a `nohup` on your laptop. It needs a fully prepared project: reviewed sensors, saved settings and, when your tiers use different models, a tier and reason for every unfinished phase. If anything is missing it stops with a message instead of asking. Run `yokai doctor` on that machine first.
+Headless is how a run goes on with nobody at the terminal: CI jobs, remote machines, a `nohup` on your laptop. It never asks anything. If preparation is missing, it stops with a message before any phase runs.
 
-```bash
-yokai --headless --max-cost 25
-echo $?   # 0 when the run advanced or completed, 2 on a halt
-```
+Without `--once`, it runs phase after phase until a halt or the end of the board. Because nobody is watching, agent interrupts map to a halt, and the exit code is the only signal.
 
-Without `--once`, it runs phase after phase until a halt or the end of the board. A halt prints `⚠ halt — <reason>` on stderr. If Yokai cannot start at all, for example because preparation is missing, it exits with another non-zero code before any phase runs.
-
-Yokai sends no notifications. The exit code is the signal: wire it to an alert of your own, or let a CI job fail on it. Agent interrupts map to a halt in headless mode. Relaunch to continue; there is no `--resume` flag. [Run on its own](/en/docs/koi/autonomous) has recipes for `tmux`, `nohup`, alerts and GitHub Actions.
+[Run on its own](/en/docs/koi/autonomous) has the preparation, the flags, the exit codes and recipes for `tmux`, `nohup`, alerts and GitHub Actions.
 
 ## What the agent stream shows
 

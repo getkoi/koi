@@ -8,7 +8,7 @@ O supervisor do Yokai é um ciclo. Ele escolhe a próxima fase, a executa, confe
 
 Pegue uma fase do passo a passo do Daylist: P2, "Persist tasks in localStorage". Quando você roda `yokai --once`, o supervisor lê `.koi/run/BOARD.json`, encontra a P2 como o primeiro cartão `todo`, lê o tier de modelo revisado dela e escolhe um agente e um modelo para cada turno a partir das suas configurações.
 
-O supervisor nunca edita código de produto. Ele envia um prompt ao agente, um turno por vez, por meio do Tori. O Tori fala o Agent Client Protocol (ACP). O Yokai diz ao Tori qual programa iniciar: o binário ACP do agente no seu `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent acp`, `opencode acp`) ou, se não houver, a versão que você instalou do registry ACP com `koi agents install`. O Tori nunca baixa nada. As mensagens trafegam pela entrada e saída padrão do processo do agente. Veja [Agentes](/docs/koi/agents).
+O supervisor nunca edita código de produto. Ele envia um prompt ao agente, um turno por vez, por meio do Tori. O Tori fala o Agent Client Protocol (ACP). O Yokai diz ao Tori qual programa iniciar: o binário ACP do agente no seu `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent acp`, `opencode acp`) ou, se não houver, a versão que você instalou do registry ACP com `koi agents install`. O Tori nunca baixa nada. As mensagens trafegam pela entrada e saída padrão do processo do agente. Veja [Registry de agentes](/docs/koi/agent-registry).
 
 <figure class="diagram" aria-labelledby="dg-shared-ground-caption">
 <figcaption id="dg-shared-ground-caption">O repositório é o ponto de encontro</figcaption>

@@ -53,7 +53,7 @@ Os sensores são revisados na etapa Checks do `yokai setup`. [Preparar um projet
 
 Scripts substituídos ou removidos ficam na pasta como backups ocultos `.before-review-*`. O Yokai não os roda.
 
-Editar a barra de verificação ou qualquer sensor invalida a revisão. Mudar o ambiente pede um novo teste de fumaça dos mesmos scripts.
+Editar a barra de verificação ou qualquer sensor invalida a revisão. [Verificação no disco](/docs/architecture/verification#revisão-do-gate) lista todos os casos.
 
 ## Regras para escrever um sensor
 

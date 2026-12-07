@@ -56,10 +56,6 @@ O outro agente grava na sua pasta de usuário: os logs e o login dele. Se o seu 
 
 ## A partir do seu agente
 
-A operação `/yokai turn` da skill auxiliar faz esses passos por você: escolhe o agente e o modelo, pergunta só o que o seu pedido deixou em aberto, escreve o prompt, roda o turno e confere o resultado.
+A operação `/yokai turn` da skill auxiliar faz esses passos por você: escolhe o agente e o modelo, pergunta só o que o seu pedido deixou em aberto, escreve o prompt, roda o turno e confere o resultado. O `koi setup` instala a skill, como em [Instalação](/docs/koi/install).
 
-```bash
-npx skills add getkoi/koi --skill yokai
-```
-
-Depois peça no chat, por exemplo: "/yokai turn gere um logo de carpa no opencode". `yokai guidance turn` mostra as regras da skill no terminal.
+Peça no chat, por exemplo: "/yokai turn gere um logo de carpa no opencode". `yokai guidance turn` mostra as regras da skill no terminal.

@@ -1,0 +1,106 @@
+---
+title: Guides before, sensors after
+description: "What a sensor is, what it gives you, and how to use sensors with Koi."
+publishedAt: 2026-12-07
+author: matheusps
+---
+
+A coding agent says “done” with the same confidence when it got it right and when it got it wrong. A sensor replaces that word with proof.
+
+## What a sensor is
+
+A sensor is a check that runs after the agent works and says whether the result passed: the tests, the linter, the type check. Its counterpart is the guide, which acts before. Guides are the instructions and conventions the agent reads to get it right the first time.
+
+<figure class="diagram" aria-labelledby="dg-loop-caption">
+<figcaption id="dg-loop-caption">The guide acts before, the sensor acts after</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-loop-caption">
+<svg viewBox="0 0 560 136" width="560" height="136" role="img" aria-labelledby="dg-loop-title dg-loop-desc">
+<title id="dg-loop-title">Guide, agent and sensor</title>
+<desc id="dg-loop-desc">The guide steers the agent before the work. After the work, the sensor checks the result. If it passed, the change is done. If it failed, the error goes back to the agent, which fixes it and tries again.</desc>
+<defs><marker id="dg-loop-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label" x="48" y="48">Guide</text>
+<path class="dg-line" d="M100 48H140" marker-end="url(#dg-loop-head)"/>
+<rect class="dg-box" x="144" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label" x="192" y="48">Agent</text>
+<path class="dg-line" d="M244 48H284" marker-end="url(#dg-loop-head)"/>
+<rect class="dg-box is-solid" x="288" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="336" y="48">Sensor</text>
+<path class="dg-line" d="M388 48H460" marker-end="url(#dg-loop-head)"/>
+<text class="dg-note" x="424" y="32">passed</text>
+<rect class="dg-box" x="464" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label" x="512" y="48">Done</text>
+<path class="dg-line is-dashed" d="M336 76V104H192V76" marker-end="url(#dg-loop-head)"/>
+<text class="dg-note" x="264" y="120">failed: the error goes back to the agent</text>
+</svg>
+</div>
+</figure>
+
+The guide raises the odds of a good result, and the sensor shows whether you got one. When you did not, the error goes back to the agent, which fixes it and tries again.
+
+The best sensor is deterministic: a script that gives the same answer every time, in seconds. A model that reviews the code can also be a sensor, but it costs more and may change its mind from one run to the next.
+
+The names come from Birgitta Böckeler’s article [Harness engineering](https://martinfowler.com/articles/harness-engineering.html).
+
+## What you get
+
+- The error shows up early, minutes after it was written, and not in a review the next day.
+- The agent corrects itself, because the failure comes back as text it reads and fixes.
+- You stop checking. The proof is a script’s exit code, so the agent’s report no longer matters.
+
+## How to use it in Koi
+
+In Yokai, each sensor is a script in `.koi/sensors/` that calls a check your project already has:
+
+```text
+.koi/sensors/
+  10-lint.sh
+  20-typecheck.sh
+  30-test.sh
+```
+
+The agent never runs these scripts. After every turn, Yokai itself executes them and reads the exit code, which is why the agent cannot report a pass it did not get.
+
+<figure class="diagram" aria-labelledby="dg-seq-caption">
+<figcaption id="dg-seq-caption">Yokai runs the sensor</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-seq-caption">
+<svg viewBox="0 0 560 288" width="560" height="288" role="img" aria-labelledby="dg-seq-title dg-seq-desc">
+<title id="dg-seq-title">One Yokai iteration, message by message</title>
+<desc id="dg-seq-desc">Yokai sends the agent the phase plan and the guides. The agent returns the code change. Yokai runs the sensors, which answer with the exit code. If any failed, Yokai sends the error to the agent in a new turn. If all passed, Yokai asks a judge turn to review the change.</desc>
+<defs><marker id="dg-seq-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box is-solid" x="0" y="8" width="144" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="72" y="32">Yokai</text>
+<rect class="dg-box" x="208" y="8" width="144" height="48" rx="4"/>
+<text class="dg-label" x="280" y="32">Agent</text>
+<rect class="dg-box" x="416" y="8" width="144" height="48" rx="4"/>
+<text class="dg-label" x="488" y="32">Sensors</text>
+<path class="dg-line" d="M72 60V280"/>
+<path class="dg-line" d="M280 60V280"/>
+<path class="dg-line" d="M488 60V280"/>
+<text class="dg-note" x="176" y="84">phase plan + guides</text>
+<path class="dg-line" d="M76 96H276" marker-end="url(#dg-seq-head)"/>
+<text class="dg-note" x="176" y="116">code change</text>
+<path class="dg-line is-dashed" d="M276 128H76" marker-end="url(#dg-seq-head)"/>
+<text class="dg-note" x="384" y="148">runs the scripts</text>
+<path class="dg-line" d="M76 160H484" marker-end="url(#dg-seq-head)"/>
+<text class="dg-note" x="384" y="180">exit code</text>
+<path class="dg-line is-dashed" d="M484 192H76" marker-end="url(#dg-seq-head)"/>
+<text class="dg-note" x="176" y="212">failed: new turn</text>
+<path class="dg-line" d="M76 224H276" marker-end="url(#dg-seq-head)"/>
+<text class="dg-note" x="176" y="244">passed: judge turn</text>
+<path class="dg-line" d="M76 256H276" marker-end="url(#dg-seq-head)"/>
+</svg>
+</div>
+</figure>
+
+To start:
+
+1. Run `yokai setup`. In the Checks step, it proposes sensors from your project’s commands.
+2. Read each script and choose Approve and test. Yokai saves the sensors only if every one passes.
+3. Run `yokai`. The sensors run on every turn, and a failure goes back to the agent in `FEEDBACK.md`.
+
+Guides live in `build.guides`, in `.koi/yokai.yml`, and go into every turn. The judge, which is a model, reviews only when the sensors are green: it can veto a change, but it can never approve what a sensor rejected.
+
+A sensor only catches what someone wrote as a check. When a phase fails in a way no sensor caught, write a new sensor.
+
+The documentation shows [how to write a sensor](/en/docs/yokai/sensors) and has [ready-made recipes](/en/recipes).

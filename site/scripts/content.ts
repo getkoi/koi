@@ -10,8 +10,13 @@ import {
   prompt,
   intro,
   repo,
+  storyTitle,
+  waysTitle,
+  sensorsTitle,
+  words,
   type Language,
 } from "../src/lib/site.ts";
+import { descriptions } from "../src/lib/page-head.ts";
 import {
   docKinds,
   type Catalog,
@@ -22,6 +27,7 @@ import {
 import { RECIPES } from "../src/data/recipes.ts";
 import { localRecipe } from "./recipes-pt.ts";
 import { verbs } from "../src/lib/verbs.ts";
+import { overviewTopic } from "../src/lib/handbook.ts";
 import { clipNames, withClips } from "../src/lib/clips.ts";
 import {
   cardSrc,
@@ -41,6 +47,10 @@ const read = (name: string) => fs.readFileSync(name, "utf8");
 const json = (name: string, data: unknown) =>
   write("src/generated/" + name + ".json", JSON.stringify(data));
 const plain = (s: string) => s.replace(/<[^>]*>/g, "").replace(/[`*_]/g, "");
+// <StarterPrompt /> on its own line becomes the first-run prompt, so the handbook and the
+// landing page share one text.
+const withPrompt = (source: string, l: Language) =>
+  source.replace(/^<StarterPrompt \/>$/gm, () => "```text\n" + prompt[l] + "\n```");
 function normalize(body: string) {
   return body
     .replace(/\]\(\/(koi|junji|yokai)\/docs(?=[/#)])/g, "](/en/docs/$1")
@@ -97,6 +107,51 @@ function render(source: string): DocumentBody {
     .replaceAll("</table>", "</table></div>");
   return { html, headings };
 }
+// The search index: one entry per h2 section, so a result can land on the
+// section that matched. `headings` are the ids render() gave the same h2s.
+// `g` is the part of the site, shown beside each result.
+export type SearchEntry = {
+  u: string;
+  g: string;
+  t: string;
+  h: string;
+  x: string;
+};
+const searchText = (source: string) =>
+  source
+    .replace(/<figure[\s\S]*?<\/figure>/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^```.*$/gm, " ")
+    .replace(/^\|[\s|:-]+\|$/gm, " ")
+    .replace(/[|*`]|^#+ /gm, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+export function searchEntries(
+  g: string,
+  url: string,
+  title: string,
+  source: string,
+  headings: DocumentBody["headings"],
+): SearchEntry[] {
+  // A "## " line inside a code fence is a comment, not a heading.
+  const parts = [""];
+  let fenced = false;
+  for (const line of source.split("\n")) {
+    if (line.startsWith("```")) fenced = !fenced;
+    if (!fenced && line.startsWith("## ")) parts.push("");
+    else parts[parts.length - 1] += line + "\n";
+  }
+  if (parts.length !== headings.length + 1)
+    throw new Error("search index: headings do not match in " + url);
+  return parts.flatMap((part, i) => {
+    const x = searchText(part);
+    if (!i) return x ? [{ u: url, g, t: title, h: "", x }] : [];
+    const { id, text } = headings[i - 1];
+    return [{ u: url + "#" + id, g, t: title, h: text, x }];
+  });
+}
 // Diagrams follow DESIGN.md: one figure per language, with an accessible SVG and no blank lines.
 export function checkDiagrams(id: string, en: string, pt: string) {
   const figures = (source: string) =>
@@ -132,6 +187,7 @@ export function checkClips(id: string, en: string, pt: string) {
   for (const name of a) withClips(`<Clip name="${name}" />`, "en");
 }
 export function generateContent() {
+  const search: Record<Language, SearchEntry[]> = { pt: [], en: [] };
   const catalog: Catalog = { pt: [], en: [] },
     full: Record<Language, string[]> = { pt: [], en: [] },
     urls = new Set<string>();
@@ -153,8 +209,10 @@ export function generateContent() {
     checkDiagrams(id, en.content, pt.join("\n\n"));
     checkClips(id, en.content, pt.join("\n\n"));
     for (const l of langs) {
-      const body =
-        l === "pt" ? pt.slice(1).join("\n\n") : normalize(en.content.trim());
+      const body = withPrompt(
+        l === "pt" ? pt.slice(1).join("\n\n") : normalize(en.content.trim()),
+        l,
+      );
       const title = l === "pt" ? pt[0].slice(2) : String(en.data.title);
       const description =
         l === "pt" ? plain(pt[1]) : String(en.data.description);
@@ -168,16 +226,27 @@ export function generateContent() {
         kind: docKind(id, en.data.kind),
       });
       const verbGuide = id === "junji";
-      const headerLead =
-        id === "koi" || id === "yokai" || id.split("/")[0] === "junji";
+      const headerLead = id === "yokai" || id.split("/")[0] === "junji";
       const article =
-        headerLead && l === "pt" ? pt.slice(2).join("\n\n") : body;
-      json("docs/" + l + "/" + id, render(withClips(article, l)));
+        headerLead && l === "pt"
+          ? withPrompt(pt.slice(2).join("\n\n"), l)
+          : body;
+      const rendered = render(withClips(article, l));
+      json("docs/" + l + "/" + id, rendered);
+      search[l].push(
+        ...searchEntries(
+          words[l].docs,
+          id === overviewTopic ? paths[l].docs : url,
+          title,
+          withClips(body, l, "text"),
+          rendered.headings,
+        ),
+      );
       const markdown =
         "# " +
         title +
         "\n\n" +
-        (l === "en" ? description + "\n\n" : "") +
+        (l === "en" && id !== overviewTopic ? description + "\n\n" : "") +
         withClips(body, l, "text") +
         (verbGuide
           ? "\n\n" +
@@ -191,11 +260,12 @@ export function generateContent() {
         "\n";
       write("public/read/" + l + "/" + id + ".md", markdown);
       full[l].push(markdown);
-      urls.add(url);
+      if (id !== overviewTopic) urls.add(url);
     }
   }
   const storyHtml: Record<string, string> = {};
   const waysHtml: Record<string, string> = {};
+  const sensorsHtml: Record<string, string> = {};
   for (const l of langs) {
     const p = paths[l],
       starter =
@@ -203,7 +273,13 @@ export function generateContent() {
         (l === "pt" ? "Primeiros passos" : "Getting started") +
         "\n\n" +
         intro[l] +
-        "\n\n`npx skills add getkoi/koi --skill junji`\n\n" +
+        "\n\n[" +
+        (l === "pt" ? "Instalação" : "Install") +
+        "](" +
+        origin +
+        "/read/" +
+        l +
+        "/koi/install.md)\n\n" +
         prompt[l] +
         "\n\n" +
         (l === "pt"
@@ -229,12 +305,39 @@ export function generateContent() {
         : normalize(
             matter(read("src/content/blog/harvest-engineering.mdx")).content,
           );
-    storyHtml[l] = render(withClips(story, l)).html;
-    waysHtml[l] = render(
-      l === "pt"
-        ? read("src/content/pt/koi-paths.md")
-        : matter(read("src/content/blog/koi-paths.mdx")).content,
-    ).html;
+    const ways =
+        l === "pt"
+          ? read("src/content/pt/koi-paths.md")
+          : matter(read("src/content/blog/koi-paths.mdx")).content,
+      sensors =
+        l === "pt"
+          ? read("src/content/pt/guides-and-sensors.md")
+          : matter(read("src/content/blog/guides-and-sensors.mdx")).content;
+    // Each story is rendered once, for its page and for the search index.
+    const told = (url: string, title: string, source: string) => {
+      const rendered = render(withClips(source, l));
+      search[l].push(
+        ...searchEntries(
+          words[l].stories,
+          url,
+          title,
+          withClips(source, l, "text"),
+          rendered.headings,
+        ),
+      );
+      return rendered.html;
+    };
+    storyHtml[l] = told(p.article, storyTitle, story);
+    waysHtml[l] = told(p.ways, waysTitle[l], ways);
+    sensorsHtml[l] = told(p.sensors, sensorsTitle[l], sensors);
+    for (const page of ["pricing", "author"] as const)
+      search[l].push({
+        u: p[page],
+        g: words[l][page],
+        t: words[l][page],
+        h: "",
+        x: descriptions[l][page],
+      });
     const recipes: RecipeCard[] = RECIPES.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -254,14 +357,22 @@ export function generateContent() {
           }),
     }));
     json("recipes-" + l, recipes);
+    for (const r of recipes)
+      search[l].push({
+        u: p.recipes + "#" + r.id,
+        g: words[l].recipes,
+        t: r.title,
+        h: "",
+        x: [r.description, ...r.requirements, ...r.steps].join(" "),
+      });
     const system =
       l === "pt"
         ? "Koi reúne ferramentas para agentes de código que compartilham o contexto em arquivos na pasta .koi/ do repositório. Junji é a skill de planejamento e execução. Yokai é o executor opcional de fases preparadas."
         : "Koi is a family of tools for coding agents. Its tools reuse context saved in the repository’s .koi/ folder. Junji is the planning and execution skill. Yokai is an optional driver for prepared phases.";
     const contract =
       l === "pt"
-        ? "Instale Junji com `npx skills add getkoi/koi --skill junji`. Use begin, plan, refine e next no agente, e goal para as fases rodarem sozinhas. Consulte .koi/run/BOARD.json para a próxima ação. Execute os testes de CONTEXT.md, preserve as aprovações humanas e registre o commit. O executável `koi` instala e atualiza a skill Junji e o Yokai (`koi setup`, `koi update`), confere a instalação (`koi doctor`) e move os cartões do quadro (`koi board status|move`). O Junji precisa dele para os comandos de quadro."
-        : "Install Junji with `npx skills add getkoi/koi --skill junji`. Use /junji begin, /junji plan, /junji refine, then /junji next, or /junji goal to run the phases on their own. Read .koi/run/BOARD.json for the next action and NOTES.md for decisions. Run every check in CONTEXT.md and commit verified work. Human-gated actions require explicit authorization. The `koi` CLI installs and updates the Junji skill and Yokai (`koi setup`, `koi update`), checks the install (`koi doctor`), and moves board cards (`koi board status|move`); Junji needs it for board commands. After all phases pass, ask before consolidation removes .koi/run/.";
+        ? "Instale o koi e rode `koi setup` para instalar a skill Junji (veja Instalação, abaixo). Use begin, plan, refine e next no agente, e goal para as fases rodarem sozinhas. Consulte .koi/run/BOARD.json para a próxima ação. Execute os testes de CONTEXT.md, preserve as aprovações humanas e registre o commit. O executável `koi` instala e atualiza a skill Junji e o Yokai (`koi setup`, `koi update`), confere a instalação (`koi doctor`) e move os cartões do quadro (`koi board status|move`). O Junji precisa dele para os comandos de quadro."
+        : "Install koi and run `koi setup` to install the Junji skill (see Install, below). Use /junji begin, /junji plan, /junji refine, then /junji next, or /junji goal to run the phases on their own. Read .koi/run/BOARD.json for the next action and NOTES.md for decisions. Run every check in CONTEXT.md and commit verified work. Human-gated actions require explicit authorization. The `koi` CLI installs and updates the Junji skill and Yokai (`koi setup`, `koi update`), checks the install (`koi doctor`), and moves board cards (`koi board status|move`); Junji needs it for board commands. After all phases pass, ask before consolidation removes .koi/run/.";
     const index = [
       "# Koi",
       "> " + system,
@@ -308,7 +419,8 @@ export function generateContent() {
     );
   }
   json("catalog", catalog);
-  json("stories", { storyHtml, waysHtml });
+  for (const l of langs) json("search/" + l, search[l]);
+  json("stories", { storyHtml, waysHtml, sensorsHtml });
   write(
     "public/search.json",
     JSON.stringify(

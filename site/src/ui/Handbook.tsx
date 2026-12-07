@@ -1,19 +1,20 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { readingTasks, taskTopics } from "../lib/handbook";
 import { PageLink } from "./PageLink";
 import catalog from "../generated/catalog.json";
 import { words, type Language } from "../lib/site";
 import { Icon } from "./Icon";
 import { ArticleContents, type Section } from "./ArticleContents";
-import { docKinds, kindLabels } from "../lib/catalog";
+import { docKinds } from "../lib/catalog";
+import { overviewTopic, startTopics } from "../lib/handbook";
 
 const exactPage = { exact: true, includeSearch: false };
+// Everything here is Koi, so the pages about Koi as a whole sit at the top of
+// the rail, outside any group. Only the tools and the architecture are groups.
 const groups = [
-  { id: "koi", en: "Koi", pt: "Koi" },
-  { id: "architecture", en: "Architecture", pt: "Arquitetura" },
   { id: "junji", en: "Junji", pt: "Junji" },
   { id: "yokai", en: "Yokai", pt: "Yokai" },
+  { id: "architecture", en: "Architecture", pt: "Arquitetura" },
 ] as const;
 
 export function Handbook({
@@ -46,11 +47,28 @@ export function Handbook({
       nav.scrollTop += delta - nav.clientHeight / 2;
     }
   }, [lang, page]);
-  const label = pt ? "Índice do manual" : "Handbook contents";
+  const label = pt ? "Documentação" : "Documentation";
+  const topicLink = ({ id, title }: { id: string; title: string }) => (
+    <li key={id}>
+      <Link
+        to="/$locale/docs/$"
+        params={{ locale: lang, _splat: id }}
+        activeOptions={exactPage}
+      >
+        {title}
+      </Link>
+    </li>
+  );
+  const general = catalog[lang].filter(
+    (topic) => topic.group === "koi" && topic.id !== overviewTopic,
+  );
+  const start = startTopics.flatMap(
+    (id) => general.find((topic) => topic.id === id) ?? [],
+  );
+  const more = general.filter((topic) => !start.includes(topic));
   return (
     <div className="wrap handbook" data-contents={!!sections?.length}>
       <nav className="handbook-rail" ref={rail} aria-label={label}>
-        <h2 className="rail-heading">{label}</h2>
         <button
           className="rail-toggle"
           type="button"
@@ -67,41 +85,23 @@ export function Handbook({
                 {pt ? "Visão geral" : "Overview"}
               </PageLink>
             </li>
-            {readingTasks(lang).map((task) => (
-              <li key={task.id}>
-                {task.id === "guide" ? (
-                  <PageLink lang={lang} page="guide" activeOptions={exactPage}>
-                    {task.title}
-                  </PageLink>
-                ) : (
-                  <Link
-                    to="/$locale/docs/$"
-                    params={{ locale: lang, _splat: task.id }}
-                    activeOptions={exactPage}
-                  >
-                    {task.title}
-                  </Link>
-                )}
-              </li>
-            ))}
+            {start.map(topicLink)}
+          </ul>
+          <ul className="rail-shortcuts">
+            {docKinds.flatMap((k) => more.filter((t) => t.kind === k)).map(topicLink)}
             <li>
               <PageLink lang={lang} page="recipes" activeOptions={exactPage}>
                 {words[lang].recipes}
               </PageLink>
             </li>
           </ul>
-          <h3 className="rail-reference">{pt ? "Por ferramenta" : "By tool"}</h3>
           {groups.map((entry) => {
             const group = entry.id,
               name = entry[lang];
             const topics = catalog[lang].filter(
-              (topic) =>
-                topic.group === group &&
-                !taskTopics.some((id) => id === topic.id),
+              (topic) => topic.group === group,
             );
-            const open =
-              page.split("/")[0] === group &&
-              !taskTopics.some((id) => id === page);
+            const open = page.split("/")[0] === group;
             return (
               <details className="rail-group" name={id} key={group} open={open}>
                 <summary>
@@ -120,31 +120,14 @@ export function Handbook({
                       </Link>
                     </li>
                   );
-                  // Diátaxis: the tool's own page first, then one list per kind.
-                  const entryPage = topics.filter((t) => t.id === group);
-                  const rest = topics.filter((t) => t.id !== group);
-                  const kinds = docKinds.filter((k) =>
-                    rest.some((t) => t.kind === k),
-                  );
-                  return (
-                    <>
-                      {entryPage.length > 0 && (
-                        <ul className="rail-tree">{entryPage.map(item)}</ul>
-                      )}
-                      {kinds.map((k) => (
-                        <div className="rail-kind" key={k}>
-                          {kinds.length > 1 && (
-                            <h4 className="rail-kind-label">
-                              {kindLabels[k][lang]}
-                            </h4>
-                          )}
-                          <ul className="rail-tree">
-                            {rest.filter((t) => t.kind === k).map(item)}
-                          </ul>
-                        </div>
-                      ))}
-                    </>
-                  );
+                  // The tool's own page first, then the rest ordered by kind.
+                  const pages = [
+                    ...topics.filter((t) => t.id === group),
+                    ...docKinds.flatMap((k) =>
+                      topics.filter((t) => t.id !== group && t.kind === k),
+                    ),
+                  ];
+                  return <ul className="rail-tree">{pages.map(item)}</ul>;
                 })()}
               </details>
             );

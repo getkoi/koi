@@ -37,16 +37,11 @@ Se a máquina perder energia, a próxima execução do `yokai` continua sozinha 
 
 ## Headless na prática
 
-O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele precisa de um projeto totalmente preparado: sensores revisados, configurações salvas e, quando os tiers usam modelos diferentes, um tier e um motivo para cada fase não concluída. Se faltar algo, ele para com uma mensagem em vez de perguntar. Rode `yokai doctor` nessa máquina antes.
+O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele nunca pergunta nada. Se falta preparação, ele para com uma mensagem antes de qualquer fase rodar.
 
-```bash
-yokai --headless --max-cost 25
-echo $?   # 0 quando a execução avançou ou terminou, 2 em uma parada definitiva
-```
+Sem `--once`, ele executa uma fase depois da outra até uma parada ou o fim do quadro. Como ninguém está olhando, as interrupções do agente viram parada definitiva, e o código de saída é o único sinal.
 
-Sem `--once`, ele executa uma fase depois da outra até uma parada ou o fim do quadro. Uma parada imprime `⚠ halt — <motivo>` no stderr. Se o Yokai nem consegue começar, por exemplo porque falta preparação, ele sai com outro código diferente de zero antes de qualquer fase rodar.
-
-O Yokai não manda notificações. O código de saída é o sinal: ligue-o a um alerta seu, ou deixe um job de CI falhar com ele. No modo headless, interrupções do agente viram parada definitiva. Rode de novo para continuar. Não existe flag `--resume`. [Rodar sozinho](/docs/koi/autonomous) tem receitas para `tmux`, `nohup`, alertas e GitHub Actions.
+[Rodar sozinho](/docs/koi/autonomous) traz a preparação, as flags, os códigos de saída e receitas para `tmux`, `nohup`, alertas e GitHub Actions.
 
 ## O que o fluxo do agente mostra
 

@@ -1,5 +1,6 @@
 import {
   paths,
+  sensorsTitle,
   storyTitle,
   waysTitle,
   words,
@@ -19,6 +20,16 @@ const teasers = {
     summary: {
       pt: "Como divido a atenção entre preparar o terreno, deixar o agente trabalhar e conferir o que cresceu.",
       en: "How I split my attention between preparing the ground, letting the agent work, and checking what grew.",
+    },
+  },
+  sensors: {
+    // Borrowed from Harvest Engineering until this story has its own plate.
+    image: "/blog/harvest-engineering/05-harvest.webp",
+    title: sensorsTitle,
+    eyebrow: { pt: "Nota técnica", en: "Technical note" },
+    summary: {
+      pt: "O que é um sensor, o que ele entrega e como o Yokai roda os seus, para o agente não relatar um sucesso que não teve.",
+      en: "What a sensor is, what it gives you, and how Yokai runs yours, so the agent cannot report a pass it did not get.",
     },
   },
   ways: {

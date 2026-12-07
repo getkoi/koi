@@ -22,6 +22,12 @@ test("old story, guide and recipe links keep their destinations", () => {
     "/en/docs/yokai/sandbox#start-the-sandbox",
   );
   expect(legacyTarget("/yokai/recipes")).toBe("/en/recipes");
+  expect(legacyTarget("/guia")).toBe("/docs/koi/quickstart");
+  expect(legacyTarget("/en/getting-started/")).toBe("/en/docs/koi/quickstart");
+});
+test("the per-agent pages lead to the one agent setup page", () => {
+  expect(legacyTarget("/docs/koi/agent-cursor")).toBe("/docs/koi/agents");
+  expect(legacyTarget("/read/en/koi/agent-claude.md")).toBe("/read/en/koi/agents.md");
 });
 test("pages moved into Architecture keep their old links", () => {
   expect(legacyTarget("/en/docs/yokai/build")).toBe(

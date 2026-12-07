@@ -138,27 +138,7 @@
         },
         {
           "type": "generic",
-          "path": "site/src/content/docs/koi/greenfield.mdx"
-        },
-        {
-          "type": "generic",
-          "path": "site/src/content/docs/koi/cheatsheet.mdx"
-        },
-        {
-          "type": "generic",
           "path": "site/src/content/pt/docs/koi/install.md"
-        },
-        {
-          "type": "generic",
-          "path": "site/src/content/pt/docs/koi/greenfield.md"
-        },
-        {
-          "type": "generic",
-          "path": "site/src/content/pt/docs/koi/cheatsheet.md"
-        },
-        {
-          "type": "generic",
-          "path": "site/src/pages/Guide.tsx"
         }
       ]
     }

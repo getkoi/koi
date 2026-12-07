@@ -15,7 +15,7 @@ O Tori inicia um processo do adaptador por turno e o encerra quando o turno acab
 
 ## Como um turno roda
 
-1. **Resolver o lançamento.** O Yokai diz ao Tori o que iniciar para aquele nome de agente: o binário ACP do próprio agente no seu `PATH` ou, se não houver, a versão que você instalou com `koi agents install`. Sem nenhum dos dois, o turno falha na hora com "not installed" e o comando de instalação. O Tori confere o lançamento (um programa com caminho absoluto e no máximo 64 argumentos) e nunca procura, baixa ou instala nada. Veja [Agentes](/docs/koi/agents).
+1. **Resolver o lançamento.** O Yokai diz ao Tori o que iniciar para aquele nome de agente: o binário ACP do próprio agente no seu `PATH` ou, se não houver, a versão que você instalou com `koi agents install`. Sem nenhum dos dois, o turno falha na hora com "not installed" e o comando de instalação. O Tori confere o lançamento (um programa com caminho absoluto e no máximo 64 argumentos) e nunca procura, baixa ou instala nada. Veja [Registry de agentes](/docs/koi/agent-registry).
 2. **Iniciar o processo.** O Tori inicia o programa direto, sem shell, num grupo de processos próprio. O processo herda o seu ambiente sem filtro. A pasta de trabalho dele não muda (o SDK do ACP não oferece como definir); o agente recebe o repositório como `cwd` da sessão.
 3. **Inicializar.** O Tori manda `initialize` com a versão 1 do protocolo e o seu `clientInfo` (`tori`, a versão dele, "Tori (koi)"), e anuncia uma capacidade de cliente, `subagents`. Um agente que responde com outra versão é recusado: "the agent speaks ACP protocol version N; Tori supports version 1". O Tori anota os métodos de login que o agente lista. Se o adaptador sair antes de responder, o turno falha como "exited during startup", com as últimas linhas da saída de erro dele.
 4. **Abrir a sessão.** Quando há uma sessão para religar (um turno interrompido do mesmo agente e do mesmo papel, uma continuação depois de uma parada parcial ou uma trilha da economia de tokens), o Tori tenta `session/resume`, se o agente oferecer, senão `session/load`, e abre uma sessão nova com `session/new` se nenhum dos dois der certo. O load repete a conversa antiga; o Tori deixa essa repetição fora do fluxo. Um erro de login no resume ou no load aparece como erro de login, não fica escondido atrás de uma sessão nova. O identificador de sessão do Yokai recebe o id assim que a sessão existe.
@@ -123,7 +123,7 @@ O Tori acompanha o major mais novo do SDK do ACP em Rust (hoje o `agent-client-p
 
 ## Páginas relacionadas
 
-- [Agentes](/docs/koi/agents): de onde vem o programa do agente, e o `koi agents`.
+- [Registry de agentes](/docs/koi/agent-registry): de onde vem o programa do agente, e o `koi agents`.
 - [Segurança e privacidade](/docs/koi/security): o que o agente pode fazer e o que é removido.
 - [Cockpit e modo headless](/docs/architecture/interfaces): como os eventos do Tori aparecem.
 - [Decisões do Yokai](/docs/yokai/decisions): os ADRs 0066 a 0073 registram o comportamento do Tori.

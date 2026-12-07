@@ -39,9 +39,11 @@ exec npm run test
 
 O gate é o resultado de todos juntos: verde só quando todos os sensores passam. O Yokai roda os scripts na ordem dos nomes (`10-lint.sh`, `20-typecheck.sh`, `30-test.sh`) e para na primeira falha. Se não há nenhum script, a execução para antes do primeiro turno de agente.
 
+[Sensores](/docs/yokai/sensors#regras-para-escrever-um-sensor) traz as regras para escrever um script.
+
 ## Revisão do gate
 
-O Yokai não roda scripts que ninguém olhou. Durante o setup, ele propõe sensores a partir da barra, do CI e dos scripts do pacote, ou abre os que você já tem. Você lê cada script e escolhe Approve and test. O Yokai roda cópias temporárias no ambiente escolhido (host ou sandbox) e só salva o gate inteiro se todas as verificações passarem.
+O Yokai não roda scripts que ninguém olhou. Você lê e aprova cada sensor no setup, e o Yokai só salva o gate se todos passarem no ambiente escolhido. Os passos estão em [Sensores](/docs/yokai/sensors#revisão).
 
 A aprovação fica guardada como impressões digitais em `.koi/yokai.yml`:
 
@@ -102,14 +104,6 @@ Um sensor vermelho é informação sobre o produto, não um setup quebrado. O Yo
 - O setup nunca afrouxa nem apaga uma verificação para conseguir um resultado verde. Remover um sensor pede um motivo declarado, e falhar não é motivo. Scripts substituídos ou removidos ficam como backups ocultos `.before-review-*`.
 - Uma verificação obrigatória que o repositório não tem aparece como lacuna. Acrescente a verificação real como um trabalho separado, muitas vezes uma fase de bootstrap, e volte ao setup.
 - Aprovar um gate que roda certo, mas está vermelho, registra a sua revisão. Isso não deixa a prontidão verde e não permite que nenhuma fase termine.
-
-## Regras para scripts de sensor
-
-- Rode na raiz do repositório. O Yokai define a pasta de trabalho. Não a calcule a partir de `$0` ou `BASH_SOURCE`, porque as cópias temporárias ficam em outro lugar.
-- Observe e falhe. Um sensor não pode instalar dependências, baixar bancos de dados, corrigir código, atualizar snapshots, fazer commit ou push.
-- Uma preocupação por script. Use prefixos numéricos quando a ordem importa.
-- Cuidado com o shell. O macOS vem com o Bash 3.2, que não tem `${value,,}` nem arrays associativos.
-- Não crie um sensor de árvore limpa. O contrato já confere a árvore, e o Build a deixa suja entre os turnos de forma legítima.
 
 ## O que pode dar errado
 

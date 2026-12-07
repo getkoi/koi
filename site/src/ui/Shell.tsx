@@ -1,3 +1,4 @@
+import { SiteSearch } from "./SiteSearch";
 import {
   Suspense,
   lazy,
@@ -139,6 +140,7 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
             ))}
           </nav>
           <div className="nav-end">
+            <SiteSearch lang={lang} />
             <Popup
               label={`${lang.toUpperCase()}, ${t.language}`}
               style="lang-control"
