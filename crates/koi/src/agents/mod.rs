@@ -664,7 +664,8 @@ mod tests {
         let e = env(tmp.path(), &http, &NoTools);
         let run = |command: &dyn Fn(&mut Printer) -> Result<ExitCode>| {
             let mut out = Vec::new();
-            command(&mut Printer::plain(&mut out)).unwrap();
+            let code = command(&mut Printer::plain(&mut out)).unwrap();
+            assert_eq!(code, ExitCode::SUCCESS);
             String::from_utf8(out).unwrap()
         };
 
