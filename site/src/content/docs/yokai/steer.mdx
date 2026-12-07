@@ -21,18 +21,18 @@ Prepare the project first, as for any headless run: `yokai setup` once, then `yo
 npx skills add getkoi/koi --skill yokai
 ```
 
-Then ask in chat, with a ceiling and a place to reach you:
+Then ask in chat, with a place to reach you:
 
 ```text
-/yokai steer the remaining phases with --max-cost 25. Ask me on Slack in #orders when you need a decision.
+/yokai steer the remaining phases. Ask me on Slack in #orders when you need a decision.
 ```
 
-With no ceiling in the request, the agent asks for one. `yokai guidance steer` prints the skill's rules in a terminal, for an agent without the skill.
+A spending ceiling is optional. Add `--max-cost 25` or `--max-tokens` to the request and the agent passes it on every launch. With none, the run has no ceiling, and the agent does not ask for one. `yokai guidance steer` prints the skill's rules in a terminal, for an agent without the skill.
 
 ## What the agent does
 
 1. Checks `yokai doctor` and that the tree is clean.
-2. Starts `yokai --json --max-cost 25` in the background, with the output in a file outside the repository.
+2. Starts `yokai --json` in the background, with the output in a file outside the repository.
 3. Waits for the exit and reads the last line of the output, the result record.
 4. At a halt, acts by the halt code, as in the table below.
 5. Starts the run again, or stops and waits for you.
@@ -44,7 +44,7 @@ With no ceiling in the request, the agent asks for one. `yokai guidance steer` p
 | --- | --- | --- |
 | `gated` | Asks you. Starts again with `--allow-gated` after your yes for that phase | Approves the phase itself, or reuses a yes for another phase |
 | `recovery-exhausted`, `stall`, `contract-miss`, `not-converged` | Reads `.koi/run/FEEDBACK.md` and `.koi/run/saves/`, fixes the cause in code or plan, commits, and starts again once | Starts again with nothing changed |
-| `budget` | Reports what was spent and asks | Raises or removes the ceiling |
+| `budget` | Reports what was spent and asks | Raises or removes your ceiling |
 | `login-required`, `refusal` | Tells you | Starts again before you answer |
 | `turn-failed` | Starts again once, then tells you | Loops |
 | `gate-review-required`, `assessment-required`, `board-action` | Tells you what is missing | Writes the review, the tier or the board action |
@@ -75,7 +75,7 @@ To keep a decision out of the agent's reach, keep it out of its tools. A gated p
 A script can read it without an agent:
 
 ```bash
-yokai --json --max-cost 25 > run.jsonl
+yokai --json > run.jsonl
 tail -n 1 run.jsonl | jq -r '.code // .outcome'
 ```
 
@@ -83,7 +83,7 @@ The fields and every halt code are in [Yokai commands](/en/docs/yokai/cli#result
 
 ## What it costs
 
-`--max-cost` and `--max-tokens` count one launch. A steered run can launch again once per phase, so the total can pass the ceiling. The agent's own turns are billed by its harness, outside the ceiling. Ask the agent for the total across launches in its report.
+A steered run has no spending ceiling unless you give one. Each phase is still bounded: 3 Build iterations, 3 recovery cycles and one fix by the agent. When you do pass `--max-cost` or `--max-tokens`, it counts one launch, and a steered run can launch again once per phase, so the total can pass it. The agent's own turns are billed by its harness, outside any ceiling. Ask the agent for the total across launches in its report.
 
 ## What can go wrong
 

@@ -18,18 +18,18 @@ Prepare o projeto antes, como em qualquer execução headless: `yokai setup` uma
 npx skills add getkoi/koi --skill yokai
 ```
 
-Depois peça no chat, com um teto e um lugar para falar com você:
+Depois peça no chat, com um lugar para falar com você:
 
 ```text
-/yokai steer as fases restantes com --max-cost 25. Me pergunte no Slack, em #pedidos, quando precisar de uma decisão.
+/yokai steer as fases restantes. Me pergunte no Slack, em #pedidos, quando precisar de uma decisão.
 ```
 
-Sem teto no pedido, o agente pergunta qual usar. O `yokai guidance steer` mostra as regras da skill no terminal, para um agente sem a skill.
+O teto de gasto é opcional. Inclua `--max-cost 25` ou `--max-tokens` no pedido, e o agente passa a flag em toda execução. Sem isso, a execução não tem teto, e o agente não pergunta por um. O `yokai guidance steer` mostra as regras da skill no terminal, para um agente sem a skill.
 
 ## O que o agente faz
 
 1. Confere o `yokai doctor` e se a árvore está limpa.
-2. Inicia `yokai --json --max-cost 25` em segundo plano, com a saída em um arquivo fora do repositório.
+2. Inicia `yokai --json` em segundo plano, com a saída em um arquivo fora do repositório.
 3. Espera o fim e lê a última linha da saída, o registro de resultado.
 4. Numa parada, age conforme o código da parada, como na tabela abaixo.
 5. Inicia a execução de novo, ou para e espera você.
@@ -41,7 +41,7 @@ Sem teto no pedido, o agente pergunta qual usar. O `yokai guidance steer` mostra
 | --- | --- | --- |
 | `gated` | Pergunta a você. Inicia de novo com `--allow-gated` depois do seu sim para aquela fase | Aprova a fase sozinho, nem reaproveita um sim em outra fase |
 | `recovery-exhausted`, `stall`, `contract-miss`, `not-converged` | Lê `.koi/run/FEEDBACK.md` e `.koi/run/saves/`, corrige a causa no código ou no plano, faz o commit e inicia de novo uma vez | Inicia de novo sem mudar nada |
-| `budget` | Informa o que foi gasto e pergunta | Aumenta ou remove o teto |
+| `budget` | Informa o que foi gasto e pergunta | Aumenta ou remove o seu teto |
 | `login-required`, `refusal` | Avisa você | Inicia de novo antes da sua resposta |
 | `turn-failed` | Inicia de novo uma vez, depois avisa você | Fica em ciclo |
 | `gate-review-required`, `assessment-required`, `board-action` | Diz a você o que falta | Escreve a revisão, o tier ou a ação do quadro |
@@ -72,7 +72,7 @@ O `yokai --json` implica `--headless`. Cada linha do stdout é um objeto JSON, e
 Um script consegue ler o registro sem um agente:
 
 ```bash
-yokai --json --max-cost 25 > run.jsonl
+yokai --json > run.jsonl
 tail -n 1 run.jsonl | jq -r '.code // .outcome'
 ```
 
@@ -80,7 +80,7 @@ Os campos e todos os códigos de parada estão em [Comandos do Yokai](/docs/yoka
 
 ## Quanto custa
 
-O `--max-cost` e o `--max-tokens` contam uma execução. Uma execução conduzida pode iniciar de novo uma vez por fase, então o total pode passar do teto. Os turnos do próprio agente são cobrados pelo ambiente dele, fora do teto. Peça ao agente o total de todas as execuções no relatório.
+Uma execução conduzida não tem teto de gasto, a menos que você defina um. Cada fase continua limitada: 3 iterações de Build, 3 ciclos de recuperação e uma correção do agente. Quando você passa `--max-cost` ou `--max-tokens`, o valor conta uma execução. Como o agente pode iniciar de novo uma vez por fase, o total pode passar dele. Os turnos do próprio agente são cobrados pelo ambiente dele, fora de qualquer teto. Peça ao agente o total de todas as execuções no relatório.
 
 ## O que pode dar errado
 

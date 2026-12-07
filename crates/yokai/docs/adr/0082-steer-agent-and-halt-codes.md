@@ -87,7 +87,7 @@ two things make it unsafe today:
 | --- | --- | --- |
 | `gated` | Ask a person. Start again with `--allow-gated` after that person's yes for that phase | Approve it itself; reuse a yes for another phase |
 | `recovery-exhausted`, `stall`, `contract-miss`, `not-converged` | Read `FEEDBACK.md` and `saves/`, fix the cause in code or plan, commit, start again once | Start again with nothing changed |
-| `budget` | Report what was spent and ask | Raise or remove the ceiling |
+| `budget` | Report what was spent and ask | Raise or remove the user's ceiling |
 | `login-required`, `refusal`, `turn-failed` | Tell a person. Start again once after `turn-failed` | Loop |
 | `gate-review-required`, `assessment-required`, `board-action` | Tell a person what is missing | Write the review, the tier or the board action |
 | `aborted` | Nothing. Someone stopped the run on purpose | Start again unasked |
@@ -108,8 +108,9 @@ Rules that hold for every code:
   `skills/yokai/references/steer.md`, bundled in the binary and printed by
   `yokai guidance steer` (ADR-0079's shape). It holds the loop (start in the background with
   `--json`, wait for the exit, read the result, act by the table, start again) and the rules above.
-- The policy tells the steer agent to launch with `--max-cost` or `--max-tokens`, and to ask the
-  user for a number when none was given.
+- A ceiling is optional. The policy passes `--max-cost` or `--max-tokens` only when the user gave
+  a number, and does not ask for one. The default limits of ADR-0081 and the one-fix rule bound
+  the run without it.
 
 ## Why
 
@@ -135,7 +136,7 @@ Rules that hold for every code:
 - `troubleshooting` in the site can be keyed by code. The guide for unattended runs gains a third
   way to run, next to `/junji goal` and bare `--headless`.
 - A run under a steer agent can spend more than one launch would: one extra launch per phase at
-  most, each launch bounded again by its ceiling.
+  most. A ceiling, when the user set one, counts each launch from zero.
 - The glossary gains **Steer agent** and **Halt code**. The entry says how the steer agent differs
   from a *guide*: a guide steers the coder inside Build; the steer agent acts only at a Halt,
   between launches, and sends nothing to a running turn.

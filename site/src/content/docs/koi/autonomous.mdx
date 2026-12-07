@@ -81,7 +81,7 @@ More flags are in [Run phases](/en/docs/yokai/run) and [Cockpit and headless](/e
 A headless run stops and waits for you. Your coding agent can stand in that place: it starts the run, waits, and acts at each halt with the tools it already has, such as chat or tickets.
 
 ```text
-/yokai steer the remaining phases with --max-cost 25. Ask me on Slack when you need a decision.
+/yokai steer the remaining phases. Ask me on Slack when you need a decision.
 ```
 
 The agent reads the halt code and follows a fixed table. It asks you before a gated phase, fixes the cause of a miss once per phase and starts again, and reports a spent budget. It never edits the checks and never approves a phase itself. Yokai still runs and checks every phase.

@@ -78,7 +78,7 @@ Mais flags em [Executar fases](/docs/yokai/run) e em [Cockpit e modo headless](/
 Uma execução headless para e espera você. Seu agente de código pode ficar nesse lugar: ele inicia a execução, espera e age a cada parada com as ferramentas que já tem, como chat ou tickets.
 
 ```text
-/yokai steer as fases restantes com --max-cost 25. Me pergunte no Slack quando precisar de uma decisão.
+/yokai steer as fases restantes. Me pergunte no Slack quando precisar de uma decisão.
 ```
 
 O agente lê o código da parada e segue uma tabela fixa. Ele pergunta a você antes de uma fase com aprovação, corrige a causa de uma falha uma vez por fase e inicia de novo, e informa quando o orçamento acaba. Ele nunca edita as verificações e nunca aprova uma fase sozinho. O Yokai continua executando e conferindo cada fase.
