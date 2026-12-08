@@ -48,6 +48,7 @@ O Yokai executa um quadro que o Junji já preparou com `begin`, `plan` e `refine
 - [Passo a passo: um projeto novo](/docs/koi/greenfield) faz tudo isso em um app pequeno, a partir de um repositório vazio.
 - [Diagnóstico da execução](/docs/yokai/troubleshooting) explica as mensagens que param uma execução.
 - [Passar uma tarefa a outro agente](/docs/yokai/turn) envia um prompt a outro agente, fora de qualquer execução.
+- [Deixar um agente cuidar das paradas](/docs/yokai/steer) coloca seu agente de código na frente de uma execução headless.
 
 ## Próximas cartas
 

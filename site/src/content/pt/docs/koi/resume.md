@@ -10,7 +10,7 @@ O Koi não manda notificações. O motivo fica onde a execução estava:
 
 - O `/junji goal` avisa no chat do agente: uma verificação vermelha, uma fase com aprovação, um subagente que falhou ou nenhuma fase restante.
 - O cockpit do Yokai mostra `HALT` com o motivo, ou `STOPPED` depois que você apertou `x` ou o agente se desconectou.
-- O `yokai` headless imprime `⚠ halt — <motivo>` e sai com código `2`.
+- O `yokai` headless imprime `⚠ halt — <motivo>` e sai com código `2`. Com `--json`, a última linha do stdout traz também o [código de parada](/docs/yokai/cli#registro-de-resultado).
 
 Para ver em que ponto está o quadro, cole isto em qualquer chat no repositório:
 

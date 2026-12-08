@@ -9,7 +9,7 @@
 //! file exists, for agents that finish work in the background without
 //! reporting it over ACP.
 
-use super::{sanitize_rendered, tool_line, write_all_or_closed, HeadlessView, Rendered};
+use super::{sanitize_rendered, tool_line, write_all_or_closed, Format, HeadlessView, Rendered};
 use anyhow::{bail, Context, Result};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -235,7 +235,7 @@ pub(crate) async fn pump<W: Write>(
             done = &mut turn => break done?,
             Some(event) = rx.recv() => {
                 let lines = view.render(SupervisorEvent::Progress { event });
-                if write_all_or_closed(out, &lines)? {
+                if write_all_or_closed(out, &lines, Format::Text)? {
                     cancel.cancel();
                     let stopped = async {
                         loop {
@@ -263,7 +263,7 @@ pub(crate) async fn pump<W: Write>(
     for row in view.tracker.finish_turn() {
         tail.push(sanitize_rendered(Rendered::Out(tool_line(&row))));
     }
-    if write_all_or_closed(out, &tail)? {
+    if write_all_or_closed(out, &tail, Format::Text)? {
         return Ok(End::PipeClosed);
     }
     Ok(End::Done(Box::new(summary)))

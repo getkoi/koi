@@ -8,9 +8,10 @@ No installed skill is required on the execution machine. Public `configure`, `se
 `assess` subcommands have been removed; startup and explicit setup share one wizard.
 
 The optional helper skill offers `/yokai sensors`, `/yokai assess` and `/yokai sandbox`, plus
-`/yokai turn` for one agent turn outside a run (ADR-0079).
-The binary bundles the same policy references; `yokai guidance sensors|assess|sandbox|turn` prints them
-without project setup. Sensor and assessment proposals use these references directly.
+`/yokai turn` for one agent turn outside a run (ADR-0079) and `/yokai steer` for an agent that
+starts a headless run and acts at its Halts (ADR-0082).
+The binary bundles the same policy references; `yokai guidance sensors|assess|sandbox|turn|steer`
+prints them without project setup. Sensor and assessment proposals use these references directly.
 
 ## Preparation wizard
 

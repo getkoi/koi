@@ -13,7 +13,7 @@ Koi sends no notifications. The reason is where the run was:
 
 - `/junji goal` reports it in your agent's chat: a red check, a gated phase, a failed child, or no runnable phase left.
 - The Yokai cockpit shows `HALT` with the reason, or `STOPPED` after you pressed `x` or the agent disconnected.
-- Headless `yokai` prints `⚠ halt — <reason>` and exits with code `2`.
+- Headless `yokai` prints `⚠ halt — <reason>` and exits with code `2`. With `--json`, the last line of stdout also names the [halt code](/en/docs/yokai/cli#result-record).
 
 To see where the board stands, paste this into any chat in the repository:
 

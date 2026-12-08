@@ -26,8 +26,88 @@ use tori::{progress_channel, AgentConnector, PermissionMode, ProgressEvent, Turn
 #[derive(Debug, Clone)]
 pub enum Outcome {
     Complete,
-    Halt(String),
+    Halt(Halt),
     Advanced(String),
+}
+
+/// Why a run stopped, as a stable identifier a caller can act on (ADR-0082).
+/// The sentence next to it is for a person and may be reworded; the code may not
+/// change meaning once published.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HaltCode {
+    /// The next phase is gated and the launch had no `--allow-gated`.
+    Gated,
+    /// The board's next action is not `/junji next`.
+    BoardAction,
+    /// The sensors are missing or their review does not match them.
+    GateReviewRequired,
+    /// A phase has no tier or no reason.
+    AssessmentRequired,
+    /// The `--max-cost` or `--max-tokens` ceiling is reached.
+    Budget,
+    /// A phase made no progress in two runs.
+    Stall,
+    /// The card, the commit, the gate or the tree missed and recovery did not take it.
+    ContractMiss,
+    /// Recovery is off and Build spent its Budget.
+    NotConverged,
+    /// Recovery spent `recovery_cycles` on one phase (ADR-0081).
+    RecoveryExhausted,
+    /// The agent asked for a login.
+    LoginRequired,
+    /// The agent refused, after the one fallback.
+    Refusal,
+    /// An agent turn failed or timed out.
+    TurnFailed,
+    /// The turn was cancelled with `session/cancel`.
+    Aborted,
+}
+
+impl HaltCode {
+    /// Every code, in the order the ADR lists them.
+    pub const ALL: [HaltCode; 13] = [
+        HaltCode::Gated,
+        HaltCode::BoardAction,
+        HaltCode::GateReviewRequired,
+        HaltCode::AssessmentRequired,
+        HaltCode::Budget,
+        HaltCode::Stall,
+        HaltCode::ContractMiss,
+        HaltCode::NotConverged,
+        HaltCode::RecoveryExhausted,
+        HaltCode::LoginRequired,
+        HaltCode::Refusal,
+        HaltCode::TurnFailed,
+        HaltCode::Aborted,
+    ];
+
+    /// The published spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HaltCode::Gated => "gated",
+            HaltCode::BoardAction => "board-action",
+            HaltCode::GateReviewRequired => "gate-review-required",
+            HaltCode::AssessmentRequired => "assessment-required",
+            HaltCode::Budget => "budget",
+            HaltCode::Stall => "stall",
+            HaltCode::ContractMiss => "contract-miss",
+            HaltCode::NotConverged => "not-converged",
+            HaltCode::RecoveryExhausted => "recovery-exhausted",
+            HaltCode::LoginRequired => "login-required",
+            HaltCode::Refusal => "refusal",
+            HaltCode::TurnFailed => "turn-failed",
+            HaltCode::Aborted => "aborted",
+        }
+    }
+}
+
+/// A run that stopped for a person: the code, the phase in play (when one was
+/// chosen) and the sentence shown to people.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Halt {
+    pub code: HaltCode,
+    pub phase: Option<String>,
+    pub reason: String,
 }
 
 /// Events streamed to a consumer (headless printer or the TUI).
@@ -115,6 +195,8 @@ pub enum Control {
 #[derive(Default)]
 pub struct LoopState {
     stalled_phase: Option<String>,
+    /// The phase the last step picked, for the Halt record (ADR-0082).
+    phase: Option<String>,
 }
 
 /// Result of one `step_once`.
@@ -130,7 +212,7 @@ pub enum StepResult {
     /// No runnable phases remain.
     Complete,
     /// Broken contract or exhausted retry — needs a human. Not resumable in the TUI.
-    Halt(String),
+    Halt(HaltCode, String),
     /// Agent turn failed, timed out, or the adapter dropped. TUI parks; headless exits.
     Interrupted(String),
 }
@@ -268,7 +350,13 @@ impl Supervisor {
         match self.step_inner(st, allow_gated, tx).await {
             Err(e) => match e.downcast::<RunStop>() {
                 Ok(RunStop::Aborted) => Ok(StepResult::Interrupted(turn_policy::ABORTED.into())),
-                Ok(stop) => Ok(StepResult::Halt(stop.to_string())),
+                Ok(stop) => {
+                    let code = match stop {
+                        RunStop::AuthRequired(_) => HaltCode::LoginRequired,
+                        _ => HaltCode::Refusal,
+                    };
+                    Ok(StepResult::Halt(code, stop.to_string()))
+                }
                 Err(e) => Err(e),
             },
             other => other,
@@ -288,12 +376,16 @@ impl Supervisor {
         let Some(mut next) = backlog::first_runnable(&phases)?.cloned() else {
             return Ok(StepResult::Complete);
         };
+        st.phase = Some(next.id.clone());
 
         let path = self.cfg.backlog_path();
         if crate::board::is_board(&path) {
             let action = crate::board::Board::read(&path)?.action;
             if action != "/junji next" {
-                return Ok(StepResult::Halt(format!("Board next action is {action}")));
+                return Ok(StepResult::Halt(
+                    HaltCode::BoardAction,
+                    format!("Board next action is {action}"),
+                ));
             }
         }
         self.cfg.apply_phase_override(&mut next);
@@ -308,12 +400,13 @@ impl Supervisor {
         // spending a turn (and before the Build loop burns its whole budget) rather
         // than discovering it after. Mirrors `doctor`'s sensors check.
         if let Some(reason) = missing_gate_halt(&self.cfg) {
-            return Ok(StepResult::Halt(reason));
+            return Ok(StepResult::Halt(HaltCode::GateReviewRequired, reason));
         }
         if let Err(reason) = crate::assessment::check_phase(&self.cfg, &next.id) {
-            return Ok(StepResult::Halt(format!(
-                "phase assessment required: {reason}"
-            )));
+            return Ok(StepResult::Halt(
+                HaltCode::AssessmentRequired,
+                format!("phase assessment required: {reason}"),
+            ));
         }
 
         // The run-wide cost ceiling (ADR-0010), enforced *before* spending a turn:
@@ -330,7 +423,7 @@ impl Supervisor {
             self.cfg.max_cost,
             self.cfg.max_tokens,
         ) {
-            return Ok(StepResult::Halt(reason));
+            return Ok(StepResult::Halt(HaltCode::Budget, reason));
         }
 
         let head_before = vcs::head(&self.cfg.repo).await?;
@@ -380,7 +473,7 @@ impl Supervisor {
                         .recover_cycle(&next, &reason, head_before, st, tx)
                         .await;
                 }
-                return Ok(StepResult::Halt(reason));
+                return Ok(StepResult::Halt(HaltCode::NotConverged, reason));
             }
         };
 
@@ -455,10 +548,15 @@ impl Supervisor {
                     if !facts.gate.passed && facts.advanced {
                         self.unmark_after_gate_red(&facts.phase_id, tx).await;
                     }
-                    return Ok(StepResult::Halt(reason));
+                    let code = if facts.advanced {
+                        HaltCode::ContractMiss
+                    } else {
+                        HaltCode::Stall
+                    };
+                    return Ok(StepResult::Halt(code, reason));
                 }
                 if let Some(ceiling) = ledger_ceiling(&self.cfg) {
-                    return Ok(StepResult::Halt(ceiling));
+                    return Ok(StepResult::Halt(HaltCode::Budget, ceiling));
                 }
                 if recovery::repairable(&facts) {
                     match self
@@ -479,8 +577,8 @@ impl Supervisor {
                         StepResult::Interrupted(m) => {
                             return Ok(StepResult::Interrupted(m));
                         }
-                        StepResult::Halt(m) if is_ceiling_halt(&m) => {
-                            return Ok(StepResult::Halt(m));
+                        StepResult::Halt(HaltCode::Budget, m) => {
+                            return Ok(StepResult::Halt(HaltCode::Budget, m));
                         }
                         _ => {}
                     }
@@ -603,9 +701,10 @@ impl Supervisor {
                 "repair for {phase_id} did not clear the contract"
             )))
             .await;
-        Ok(StepResult::Halt(format!(
-            "repair could not resolve {phase_id}"
-        )))
+        Ok(StepResult::Halt(
+            HaltCode::ContractMiss,
+            format!("repair could not resolve {phase_id}"),
+        ))
     }
 
     /// Diagnose → optional Fix → supervisor put-back, looping until Advanced, a
@@ -623,14 +722,17 @@ impl Supervisor {
         let mut cycles: u32 = 0;
         loop {
             if let Some(reason) = ledger_ceiling(&self.cfg) {
-                return Ok(StepResult::Halt(reason));
+                return Ok(StepResult::Halt(HaltCode::Budget, reason));
             }
             if self.cfg.recovery_cycles.is_some_and(|max| cycles >= max) {
-                return Ok(StepResult::Halt(format!(
+                return Ok(StepResult::Halt(
+                    HaltCode::RecoveryExhausted,
+                    format!(
                     "recovery did not resolve {phase_id} after {cycles} cycle(s); read {} and {}",
                     self.cfg.saves_dir().display(),
                     self.cfg.feedback_path().display()
-                )));
+                ),
+                ));
             }
             cycles += 1;
             let _ = tx
@@ -684,7 +786,7 @@ impl Supervisor {
             let step = recovery::diagnose_step(None, decision.as_ref());
             let (next_kind, diagnosis, guide) = match step {
                 recovery::DiagnoseStep::Ceiling { reason } => {
-                    return Ok(StepResult::Halt(reason));
+                    return Ok(StepResult::Halt(HaltCode::Budget, reason));
                 }
                 recovery::DiagnoseStep::Fix { diagnosis } => ("fix", diagnosis, None),
                 recovery::DiagnoseStep::Repair { diagnosis } => ("repair", diagnosis, None),
@@ -709,7 +811,7 @@ impl Supervisor {
             )
             .await?;
             if let Some(reason) = ledger_ceiling(&self.cfg) {
-                return Ok(StepResult::Halt(reason));
+                return Ok(StepResult::Halt(HaltCode::Budget, reason));
             }
 
             let after = match next_kind {
@@ -746,8 +848,8 @@ impl Supervisor {
                     return Ok(StepResult::Advanced(id));
                 }
                 StepResult::Interrupted(m) => return Ok(StepResult::Interrupted(m)),
-                StepResult::Halt(m) if is_ceiling_halt(&m) => {
-                    return Ok(StepResult::Halt(m));
+                StepResult::Halt(HaltCode::Budget, m) => {
+                    return Ok(StepResult::Halt(HaltCode::Budget, m));
                 }
                 _ => {
                     let re = self.reverify(&phase_id, &head_before).await?;
@@ -774,8 +876,8 @@ impl Supervisor {
                             StepResult::Interrupted(m) => {
                                 return Ok(StepResult::Interrupted(m));
                             }
-                            StepResult::Halt(m) if is_ceiling_halt(&m) => {
-                                return Ok(StepResult::Halt(m));
+                            StepResult::Halt(HaltCode::Budget, m) => {
+                                return Ok(StepResult::Halt(HaltCode::Budget, m));
                             }
                             _ => {}
                         }
@@ -856,9 +958,10 @@ impl Supervisor {
         if advanced_now {
             return Ok(StepResult::Advanced(phase_id.to_string()));
         }
-        Ok(StepResult::Halt(format!(
-            "fix did not clear the contract for {phase_id}"
-        )))
+        Ok(StepResult::Halt(
+            HaltCode::ContractMiss,
+            format!("fix did not clear the contract for {phase_id}"),
+        ))
     }
 
     async fn grant_build(
@@ -871,7 +974,7 @@ impl Supervisor {
     ) -> Result<StepResult> {
         let phase_id = phase.id.clone();
         if let Some(reason) = ledger_ceiling(&self.cfg) {
-            return Ok(StepResult::Halt(reason));
+            return Ok(StepResult::Halt(HaltCode::Budget, reason));
         }
         let acts = acts::rerun_with_guide(
             &self.cfg,
@@ -924,9 +1027,10 @@ impl Supervisor {
                 .await;
             return Ok(StepResult::Advanced(phase_id));
         }
-        Ok(StepResult::Halt(format!(
-            "granted Build did not clear the contract for {phase_id}"
-        )))
+        Ok(StepResult::Halt(
+            HaltCode::ContractMiss,
+            format!("granted Build did not clear the contract for {phase_id}"),
+        ))
     }
 
     async fn persist_episode(
@@ -1209,15 +1313,27 @@ impl Supervisor {
                     let msg =
                         format!("phase {id} is [gated] — explicitly authorize with --allow-gated to run it (standing directives still apply)");
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
-                    return Ok(Outcome::Halt(msg));
+                    return Ok(Outcome::Halt(Halt {
+                        code: HaltCode::Gated,
+                        phase: Some(id),
+                        reason: msg,
+                    }));
                 }
-                StepResult::Halt(msg) => {
+                StepResult::Halt(code, msg) => {
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
-                    return Ok(Outcome::Halt(msg));
+                    return Ok(Outcome::Halt(Halt {
+                        code,
+                        phase: st.phase.take(),
+                        reason: msg,
+                    }));
                 }
                 StepResult::Interrupted(msg) => {
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
-                    return Ok(Outcome::Halt(msg));
+                    return Ok(Outcome::Halt(Halt {
+                        code: interrupt_code(&msg),
+                        phase: st.phase.take(),
+                        reason: msg,
+                    }));
                 }
                 StepResult::Retry => continue,
                 StepResult::Advanced(id) => {
@@ -1347,7 +1463,7 @@ impl Supervisor {
                     let _ = tx.send(SupervisorEvent::Completed).await;
                     return;
                 }
-                Some(Ok(StepResult::Halt(m))) => {
+                Some(Ok(StepResult::Halt(_, m))) => {
                     let _ = tx.send(SupervisorEvent::Halted(m)).await;
                     return;
                 }
@@ -1464,8 +1580,13 @@ fn ledger_ceiling(cfg: &RunConfig) -> Option<String> {
     cost_ceiling_halt_totals(spent_cost, spent_tokens, cfg.max_cost, cfg.max_tokens)
 }
 
-fn is_ceiling_halt(m: &str) -> bool {
-    m.contains("cost ceiling") || m.contains("token ceiling")
+/// The code of an interrupted turn: a graceful abort, or a turn that failed.
+fn interrupt_code(reason: &str) -> HaltCode {
+    if reason == turn_policy::ABORTED {
+        HaltCode::Aborted
+    } else {
+        HaltCode::TurnFailed
+    }
 }
 
 #[cfg(test)]
@@ -1987,7 +2108,7 @@ mod tests {
             StepResult::Retry
         ));
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(m.contains("made no progress in 2 runs"), "{m}"),
+            StepResult::Halt(_, m) => assert!(m.contains("made no progress in 2 runs"), "{m}"),
             r => panic!("expected stall halt, got {r:?}"),
         }
     }
@@ -2017,7 +2138,7 @@ mod tests {
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
+            StepResult::Halt(_, m) => assert!(m.contains("produced no commit"), "{m}"),
             r => panic!("expected no-commit halt, got {r:?}"),
         }
     }
@@ -2035,7 +2156,7 @@ mod tests {
         let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(conn));
         let mut st = LoopState::default();
         match sup.step_once(&mut st, false, &event_tx()).await.unwrap() {
-            StepResult::Halt(m) => {
+            StepResult::Halt(_, m) => {
                 assert!(m.contains("log in"), "{m}");
                 assert!(m.contains("without retrying"), "{m}");
             }
@@ -2062,7 +2183,7 @@ mod tests {
         let r = sup.step_once(&mut st, false, &tx).await.unwrap();
         drop(tx);
         match r {
-            StepResult::Halt(m) => assert!(m.contains("refus"), "{m}"),
+            StepResult::Halt(_, m) => assert!(m.contains("refus"), "{m}"),
             r => panic!("expected a refusal halt, got {r:?}"),
         }
         // One candidate in the test band: one turn, never a repair turn.
@@ -2160,7 +2281,7 @@ mod tests {
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => {
+            StepResult::Halt(_, m) => {
                 assert!(m.contains("gate red after phase P0"), "{m}");
                 assert!(m.contains("sensor ok"), "{m}");
             }
@@ -2670,6 +2791,7 @@ mod tests {
         let tx = event_tx();
         let mut st = LoopState {
             stalled_phase: Some("P0".into()),
+            ..Default::default()
         };
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -2772,7 +2894,7 @@ mod tests {
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(m.contains("cost ceiling"), "{m}"),
+            StepResult::Halt(_, m) => assert!(m.contains("cost ceiling"), "{m}"),
             r => panic!("expected a pre-turn cost-ceiling halt, got {r:?}"),
         }
         // Pre-turn proof: the turn never ran — the verify path always appends a
@@ -2831,7 +2953,7 @@ mod tests {
         let tx = event_tx();
         let mut st = LoopState::default();
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(
+            StepResult::Halt(_, m) => assert!(
                 m.contains("did not converge")
                     || m.contains("not-converged")
                     || m.contains("Build"),
@@ -2901,6 +3023,40 @@ mod tests {
         }
     }
 
+    /// The published spellings (ADR-0082). A code never changes meaning: adding one
+    /// means adding a line here, and changing one fails this test on purpose.
+    #[test]
+    fn halt_codes_keep_their_published_spelling() {
+        let spelled: Vec<&str> = HaltCode::ALL.iter().map(|c| c.as_str()).collect();
+        assert_eq!(
+            spelled,
+            [
+                "gated",
+                "board-action",
+                "gate-review-required",
+                "assessment-required",
+                "budget",
+                "stall",
+                "contract-miss",
+                "not-converged",
+                "recovery-exhausted",
+                "login-required",
+                "refusal",
+                "turn-failed",
+                "aborted",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_interrupted_turn_is_aborted_or_failed() {
+        assert_eq!(interrupt_code(turn_policy::ABORTED), HaltCode::Aborted);
+        assert_eq!(
+            interrupt_code("agent turn for P1 failed or timed out"),
+            HaltCode::TurnFailed
+        );
+    }
+
     #[tokio::test]
     async fn recovery_halts_after_the_cycle_limit() {
         // The gate never turns green and Diagnose keeps granting Build.
@@ -2914,7 +3070,10 @@ mod tests {
         let tx = event_tx();
         let mut st = LoopState::default();
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(m.contains("after 2 cycle(s)"), "{m}"),
+            StepResult::Halt(code, m) => {
+                assert_eq!(code, HaltCode::RecoveryExhausted);
+                assert!(m.contains("after 2 cycle(s)"), "{m}");
+            }
             r => panic!("expected a Halt at the cycle limit, got {r:?}"),
         }
         let diagnoses = turns
@@ -3006,7 +3165,7 @@ mod tests {
             .await
             .unwrap()
         {
-            StepResult::Halt(m) => assert!(m.contains("/junji refine"), "{m}"),
+            StepResult::Halt(_, m) => assert!(m.contains("/junji refine"), "{m}"),
             r => panic!("expected halt, got {r:?}"),
         }
         assert_eq!(
@@ -3078,7 +3237,7 @@ mod tests {
             .await
             .unwrap()
         {
-            StepResult::Halt(m) => assert!(m.contains("gate red after phase P0"), "{m}"),
+            StepResult::Halt(_, m) => assert!(m.contains("gate red after phase P0"), "{m}"),
             r => panic!("expected gate-red halt, got {r:?}"),
         }
         let board = read_board(&repo);

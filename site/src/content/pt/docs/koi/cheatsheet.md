@@ -51,7 +51,7 @@ yokai --host              # ignora a sandbox nesta execução
 yokai --max-cost 5        # para antes de um turno quando gastar US$ 5
 yokai doctor [--probe]    # verificações somente leitura
 yokai migrate             # converte config.yml e sandbox.yml antigos
-yokai guidance sensors    # mostra a política da skill auxiliar (também assess, sandbox, turn)
+yokai guidance sensors    # mostra a política da skill auxiliar (também assess, sandbox, turn, steer)
 yokai turn codex "..."     # um turno de agente fora de uma execução
 yokai turn --list [agent] # os agentes, ou os modelos de um agente
 ```

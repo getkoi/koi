@@ -46,6 +46,20 @@ The control loop that picks the next phase, runs it, verifies the contract, and 
 complete. The driver's brain; carries no knowledge of *what* the code should be.
 _Avoid_: orchestrator, controller, manager
 
+**Halt code**:
+The short, stable, lowercase identifier every Halt carries next to its reason sentence (`gated`,
+`budget`, `recovery-exhausted`, …). `HaltCode` in the code; the `code` field of the result record
+that `yokai --json` prints last. A published code never changes meaning. The exit status stays `2`
+for every Halt.
+_Avoid_: error code, exit code (the status, not the code), halt reason (the sentence)
+
+**Steer agent**:
+A coding agent that starts a headless run and acts at its Halts, by **Halt code**: it fixes causes
+and relays a person's decisions. Outside the driver: yokai neither starts nor trusts it. It acts
+only between launches and sends nothing to a running turn, unlike a **Guide**, which steers the
+coder inside Build. Its policy is the helper skill's `steer` operation.
+_Avoid_: orchestrator, operator, supervisor (the driver's loop), guide
+
 **Connector**:
 
 A swappable agent-facing port that runs one turn and streams progress. The current connector is a native ACP client in `tori`. It communicates with an ACP adapter; the adapter and connector are separate components. The port allows other connectors (ADR-0005).
