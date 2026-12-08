@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.12](https://github.com/getkoi/koi/compare/v1.0.0-alpha.11...v1.0.0-alpha.12) (2026-12-08)
+
+
+### Features
+
+* **koi:** give koi doctor and koi agents the panel's layout ([#156](https://github.com/getkoi/koi/issues/156)) ([0f21bec](https://github.com/getkoi/koi/commit/0f21bec20ff5b099672b1c4ac68c3f1b2b74d0b8))
+
 ## [1.0.0-alpha.11](https://github.com/getkoi/koi/compare/v1.0.0-alpha.10...v1.0.0-alpha.11) (2026-12-06)
 
 
