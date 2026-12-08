@@ -36,6 +36,23 @@ struct Release {
     tag_name: String,
     #[serde(default)]
     draft: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+}
+
+/// The file the release build uploads with the binaries and installers. A release without it
+/// is published but not built yet, so `koi update` has nothing to install from it.
+const BUILT_ASSET: &str = "dist-manifest.json";
+
+impl Release {
+    fn installable(&self) -> bool {
+        !self.draft && self.assets.iter().any(|a| a.name == BUILT_ASSET)
+    }
 }
 
 /// The cache folder: `$XDG_CACHE_HOME/koi`, else `~/.cache/koi`.
@@ -110,14 +127,14 @@ fn check(dir: &Path, current: &str, now: u64, refresh: impl FnOnce(&Path)) -> Op
     message
 }
 
-/// The newest published version above `current` in a GitHub release list. Prereleases count
-/// only while `current` is itself a prerelease.
+/// The newest installable version above `current` in a GitHub release list: published, and with
+/// its build's files attached. Prereleases count only while `current` is itself a prerelease.
 pub fn newer_release(releases_json: &[u8], current: &str) -> Option<String> {
     let current = semver::Version::parse(current).ok()?;
     let releases: Vec<Release> = serde_json::from_slice(releases_json).ok()?;
     releases
         .iter()
-        .filter(|r| !r.draft)
+        .filter(|r| r.installable())
         .filter_map(|r| semver::Version::parse(r.tag_name.trim_start_matches('v')).ok())
         .filter(|v| v.pre.is_empty() || !current.pre.is_empty())
         .filter(|v| *v > current)
@@ -143,11 +160,30 @@ mod tests {
     use super::*;
 
     const LIST: &str = r#"[
-        {"tag_name": "v1.0.0-alpha.3", "draft": true},
-        {"tag_name": "v1.0.0-alpha.2", "prerelease": true},
-        {"tag_name": "v0.9.0"},
+        {"tag_name": "v1.0.0-alpha.4", "prerelease": true, "assets": []},
+        {"tag_name": "v1.0.0-alpha.3", "draft": true, "assets": [{"name": "dist-manifest.json"}]},
+        {"tag_name": "v1.0.0-alpha.2", "prerelease": true,
+         "assets": [{"name": "koi-installer.sh"}, {"name": "dist-manifest.json"}]},
+        {"tag_name": "v0.9.0", "assets": [{"name": "dist-manifest.json"}]},
         {"tag_name": "nightly"}
     ]"#;
+
+    #[test]
+    fn a_release_without_its_files_is_not_announced() {
+        // alpha.4 is published, but its build has not attached anything yet.
+        assert_eq!(
+            newer_release(LIST.as_bytes(), "1.0.0-alpha.3").as_deref(),
+            None
+        );
+        let built = LIST.replace(
+            r#""prerelease": true, "assets": []"#,
+            r#""assets": [{"name": "dist-manifest.json"}]"#,
+        );
+        assert_eq!(
+            newer_release(built.as_bytes(), "1.0.0-alpha.3").as_deref(),
+            Some("1.0.0-alpha.4")
+        );
+    }
 
     #[test]
     fn prereleases_count_only_for_prerelease_installs() {
