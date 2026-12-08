@@ -9,7 +9,7 @@ user-invocable: true
 metadata:
   author: matheusps
   # x-release-please-start-version
-  version: "1.0.0-alpha.11"
+  version: "1.0.0-alpha.12"
   # x-release-please-end
 ---
 
@@ -58,7 +58,7 @@ showing exactly:
 
 <!-- x-release-please-start-version -->
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.11/koi-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.12/koi-installer.sh | sh
 koi setup
 ```
 <!-- x-release-please-end -->
