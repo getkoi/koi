@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.14](https://github.com/getkoi/koi/compare/v1.0.0-alpha.13...v1.0.0-alpha.14) (2026-12-08)
+
+
+### Features
+
+* **yokai:** halt codes, a --json result record and the /yokai steer operation ([#155](https://github.com/getkoi/koi/issues/155)) ([0d707b4](https://github.com/getkoi/koi/commit/0d707b4f7424fe492759cc3c554864ce5b1190ec))
+
 ## [1.0.0-alpha.13](https://github.com/getkoi/koi/compare/v1.0.0-alpha.12...v1.0.0-alpha.13) (2026-12-08)
 
 
