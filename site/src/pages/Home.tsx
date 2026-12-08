@@ -452,10 +452,10 @@ export function Home({ lang }: { lang: Language }) {
                   : "Agree on the plan and how to prove it works. Koi runs it phase by phase, checks every result in your repo, and stops only when the call is yours."}
               </p>
               <div className="cover-actions">
-                <PageLink className="action primary" lang={lang} page="guide">
+                <a className="action primary" href={paths[lang].guide}>
                   {pt ? "Começar agora" : "Get started"}{" "}
                   <Icon name="arrow" size={16} />
-                </PageLink>
+                </a>
                 <a className="underlink" href="#workflow">
                   {pt ? "Ver como funciona" : "See how it works"}
                 </a>

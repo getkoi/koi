@@ -42,9 +42,11 @@ exec npm run test
 
 The gate is the combined result: green only when every sensor passes. Yokai runs the scripts in filename order (`10-lint.sh`, `20-typecheck.sh`, `30-test.sh`) and stops at the first failure. If there are no scripts at all, the run stops before the first agent turn.
 
+[Sensors](/en/docs/yokai/sensors#rules-for-writing-one) has the rules for writing a script.
+
 ## Gate review
 
-Yokai does not run scripts nobody has looked at. During setup it proposes sensors from your bar, CI and package scripts, or opens the ones you already have. You read each script, then choose Approve and test. Yokai runs temporary copies in the selected environment (host or sandbox) and saves the whole gate only if every check passes.
+Yokai does not run scripts nobody has looked at. You read and approve each sensor in setup, and Yokai saves the gate only if they all pass in the selected environment. The steps are in [Sensors](/en/docs/yokai/sensors#review).
 
 Approval is stored as fingerprints in `.koi/yokai.yml`:
 
@@ -105,14 +107,6 @@ A red sensor is information about the product, not a broken setup. Yokai keeps f
 - Setup never weakens or deletes a check to get a green result. Removing a sensor needs a stated reason, and failing is not a reason. Replaced or removed scripts are kept as hidden `.before-review-*` backups.
 - A required check the repository does not have is reported as a gap. Add the real check as separate work, often as a bootstrap phase, then return to setup.
 - Approving a gate that runs correctly but is red records your review. It does not make readiness green and does not let any phase complete.
-
-## Rules for sensor scripts
-
-- Run from the repository root. Yokai sets the working directory; do not derive it from `$0` or `BASH_SOURCE`, because temporary copies live elsewhere.
-- Observe and fail. A sensor must not install dependencies, fetch databases, fix code, update snapshots, commit or push.
-- One concern per script. Prefix with numbers when order matters.
-- Mind the shell. macOS ships Bash 3.2, which lacks `${value,,}` and associative arrays.
-- Do not add a clean-tree sensor. The contract already checks the tree, and Build legitimately leaves it dirty between turns.
 
 ## What can go wrong
 

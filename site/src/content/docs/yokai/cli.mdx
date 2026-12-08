@@ -94,17 +94,11 @@ When `sandbox.enabled` is true and `--host` is not given, this process becomes t
 
 ## Agent login
 
-Yokai has no login of its own. Credentials live in each agent, and Yokai reaches the agent through its ACP binary: the one on your `PATH`, else the one `koi agents install` put in place. A run never downloads an agent; without either, it stops with the install command. See [Agents](/en/docs/koi/agents).
+Yokai has no login of its own: credentials live in each agent. Sign in before an unattended run, because a run without credentials fails fast instead of hanging.
 
-| Agent | How it connects | Sign in |
-| --- | --- | --- |
-| `claude` (default) | `claude-agent-acp` on `PATH`, else `koi agents install claude`. Inside a sandbox the image installs `claude-agent-acp` | `claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY` |
-| `codex` | `codex-acp` on `PATH`, else `koi agents install codex`. Inside a sandbox the image installs `codex-acp` | ChatGPT login, or `CODEX_API_KEY` / `OPENAI_API_KEY`. In a sandbox, prefer a key and `NO_BROWSER=1` |
-| `cursor` | `cursor-agent acp` on `PATH` (koi cannot install Cursor: no published checksum) | Cursor CLI credentials |
-| `opencode` | `opencode acp` on `PATH`, else `koi agents install opencode` | Run `opencode`, then `/connect` to a provider |
-| `antigravity` | `koi agents install antigravity` | Google Antigravity's own sign-in; `yokai doctor` lists the methods |
+[Set up an agent](/en/docs/koi/agents) shows the install and sign-in for each agent. [Agent registry](/en/docs/koi/agent-registry) explains where the ACP binary Yokai starts comes from.
 
-Any other ACP registry id also works once installed, labelled unverified. Sign in before an unattended run. A run without credentials fails fast instead of hanging. Gemini CLI and policy files are not supported.
+Gemini CLI and policy files are not supported.
 
 ## Run from a koi clone
 

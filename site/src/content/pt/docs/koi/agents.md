@@ -1,80 +1,136 @@
-# Agentes
+# Configurar o agente
 
-O Yokai conduz um agente de código via ACP. Ele usa o binário do próprio agente que está no seu PATH, ou um que você instalou do registry ACP com o koi agents. Uma execução nunca baixa um agente.
+Instale o agente que o Yokai vai conduzir, faça login e escolha um modelo. Os passos valem para Claude Code, Codex, Cursor, OpenCode e Google Antigravity.
 
-## Onde o Yokai encontra o agente
+O Yokai conduz um agente de código pelo Agent Client Protocol (ACP). Os passos são os mesmos para os cinco agentes que o koi testa, e as tabelas mostram o que muda em cada um.
 
-O Yokai fala com o agente de código pelo Agent Client Protocol (ACP). Para cada nome de agente, ele procura nesta ordem:
+Se você só usa o Junji no chat, pule esta página: qualquer agente que carregue skills serve.
 
-1. **O seu `PATH`.** Se o binário ACP do próprio agente estiver lá, ele tem prioridade. Nada que o koi instalou o substitui.
-2. **Uma instalação feita com `koi agents install`.** O koi baixa a release do agente do [registry ACP](https://agentclientprotocol.com) público, confere o checksum e registra a instalação.
-3. **Nenhum dos dois.** A execução para antes do primeiro turno com "not installed" e o comando que resolve, por exemplo `koi agents install claude`.
+## Escolha o agente
 
-Uma execução nunca baixa, instala ou atualiza um agente. Instalar e atualizar são coisas que você faz, com o `koi agents`.
+| Agente | Nome no `.koi/yokai.yml` e no `--agent` | Binário ACP no `PATH` |
+| --- | --- | --- |
+| Claude Code | `claude` (o padrão) | `claude-agent-acp` |
+| Codex | `codex` | `codex-acp` |
+| Cursor | `cursor` | `cursor-agent` (rodado como `cursor-agent acp`) |
+| OpenCode | `opencode` | `opencode` (rodado como `opencode acp`) |
+| Google Antigravity | `antigravity` | Nenhum: ele vem só do koi |
 
-## Os agentes
+O agente do Google é o Antigravity. O Gemini CLI não é um agente do Yokai, embora o `koi setup` instale a skill do Junji nele.
 
-Cinco agentes são **verificados**: o koi testa esses agentes, e os nomes curtos abaixo funcionam no `.koi/yokai.yml`, no `--agent` e no assistente.
+Outros ids do registry ACP também funcionam, por exemplo `--agent goose`, mas o koi não testa esses agentes. Veja [Registry de agentes](/docs/koi/agent-registry).
 
-| Nome | Id no registry | Binário no `PATH` que tem prioridade | Login | Configuração |
-| --- | --- | --- | --- | --- |
-| `claude` | `claude-acp` | `claude-agent-acp` | `claude auth login` ou `ANTHROPIC_API_KEY` | [Claude Code](/docs/koi/agent-claude) |
-| `codex` | `codex-acp` | `codex-acp` | `codex login` ou `CODEX_API_KEY` / `OPENAI_API_KEY` | [Codex](/docs/koi/agent-codex) |
-| `cursor` | `cursor` | `cursor-agent` (rodado como `cursor-agent acp`) | `cursor-agent login` | [Cursor](/docs/koi/agent-cursor) |
-| `opencode` | `opencode` | `opencode` (rodado como `opencode acp`) | `opencode auth login` | [OpenCode](/docs/koi/agent-opencode) |
-| `antigravity` | `antigravity-acp` | nenhum: instale com o koi | Um método no arquivo de configuração dele | [Google Antigravity](/docs/koi/agent-antigravity) |
+## 1. Instale
 
-Cada página de configuração cobre instalação, login, escolha de modelo, imagem da sandbox e o que aquele agente informa.
-
-Qualquer outro id do registry também funciona, por exemplo `--agent goose`. O koi marca esse agente como **não verificado**: ele pode funcionar, mas o koi não testa. O `koi agents list` mostra os dois grupos.
-
-O agente do Google é o Antigravity. O Gemini CLI não é um dos agentes do Yokai (o `koi setup` ainda pode instalar a skill do Junji nele).
-
-## Comandos
+Se o binário ACP do agente já está no seu `PATH`, o Yokai usa esse e você pode pular este passo. Se não está, instale pelo koi:
 
 ```bash
-koi agents list              # agentes verificados e não verificados, onde cada um resolve, atualizações
-koi agents install claude    # instala um ou mais agentes (apelidos ou ids do registry)
-koi agents update            # atualiza todos os agentes que o koi instalou; ou indique um
-koi agents remove claude     # esquece uma instalação e apaga os arquivos dela
+koi agents install claude    # ou codex, opencode, antigravity
 ```
 
-O `list` lê o registry de um cache que vale por 6 horas; `--refresh` busca agora. Sem rede, o `list` usa a cópia do cache e avisa. O `install` e o `update` sempre buscam o registry antes.
+O koi baixa a versão publicada no registry ACP e confere o checksum antes de registrar a instalação.
 
-O `koi doctor` e o `yokai doctor` mostram, para cada agente, onde ele resolve (o seu `PATH` ou a instalação do koi), a versão, se é verificado e se o registry em cache tem uma versão mais nova. Eles nunca usam a rede para isso.
+O Cursor é a exceção. Ele não publica checksum, então o `koi agents install cursor` recusa. Instale você mesmo a CLI do [Cursor](https://cursor.com/docs), de modo que o `cursor-agent` fique no `PATH`.
 
-## Checksums
+## 2. Faça login
 
-O koi nunca instala código que não consegue conferir:
+O Yokai não tem login próprio: ele reaproveita o do agente.
 
-- Um arquivo binário é conferido contra o sha256 que o registry publica.
-- Se o registry não tem sha256 e o arquivo é um asset de release do GitHub, o koi usa o digest sha256 que o GitHub publica para esse asset.
-- Se não existe nenhum dos dois, o koi recusa a instalação e diz por quê. O Cursor está nesse caso hoje: instale o `cursor-agent` você mesmo e o Yokai usa o do seu `PATH`.
-- Um agente npm é instalado na versão exata do registry, com os scripts de instalação desligados. O koi registra a integridade do pacote a partir do lockfile do npm e recusa se ela não existir.
-- Agentes publicados só via `uvx` (Python) são recusados. O koi ainda não consegue conferir esses pacotes.
+| Agente | Como fazer login |
+| --- | --- |
+| Claude Code | `claude auth login`, `claude setup-token` ou a variável `ANTHROPIC_API_KEY` |
+| Codex | `codex login`, ou `CODEX_API_KEY` / `OPENAI_API_KEY` |
+| Cursor | `cursor-agent login` |
+| OpenCode | `opencode auth login`, ou `/connect` dentro do `opencode` |
+| Google Antigravity | Um método no arquivo de configuração dele, [descrito abaixo](#login-do-antigravity) |
 
-Os downloads são só HTTPS. O koi descompacta arquivos zip, tar.gz e tar.bz2 e binários simples. Ele nunca roda um instalador (`.dmg`, `.pkg`, `.msi`, `.exe`) nem um script de instalação, e recusa entradas do arquivo que cairiam fora da pasta do agente.
+As variáveis de ambiente valem no ambiente que inicia o Yokai. Faça login antes de uma execução sem supervisão, porque uma execução sem credenciais para logo no primeiro turno.
 
-## Onde ficam as instalações
+Confirme com um turno real:
 
-```text
-~/.local/share/koi/agents/      # ou $XDG_DATA_HOME/koi/agents, ou $KOI_AGENTS_DIR
-  claude-acp/
-    installed.json              # id, versão, comando, checksum, data da instalação
-    v_0.114.0/                  # a release descompactada
+```bash
+yokai doctor --probe
 ```
 
-Cada instalação é descompactada numa pasta temporária e depois movida para o lugar de uma vez. O `installed.json` é gravado por último. Uma instalação interrompida não deixa versão pela metade.
+Sem `--probe`, o `yokai doctor` só avisa se a chave de API do Claude Code ou do Codex está definida. No OpenCode ele sempre lembra do login, porque só enxerga os provedores com um turno.
 
-Enquanto uma execução usa uma versão, o `koi agents update` e o `koi agents remove` mantêm os arquivos dela e avisam. O próximo update ou remove faz a limpeza.
+## Login do Antigravity
 
-O `KOI_AGENTS_DIR` aponta o koi e o Yokai para outra pasta, por exemplo uma descartável no CI.
+O Antigravity lê o método de login em `~/.gemini/antigravity-acp/settings.json`. Enquanto você não escolhe um, a execução para antes do primeiro turno com "needs a login" e a lista de métodos.
 
-## Vindo de versões anteriores
+Para usar a sua conta Google:
 
-As versões anteriores tinham uma receita fixa por agente. O Claude Code e o Codex recorriam ao `npx -y @agentclientprotocol/<adaptador>` sem versão, então uma execução podia baixar código novo.
+```json
+{ "auth": { "type": "oauth-personal" } }
+```
 
-- **Nada muda se o adaptador está no seu `PATH`.** O `claude-agent-acp`, o `codex-acp`, o `cursor-agent` e o `opencode` continuam funcionando como antes.
-- **Claude Code ou Codex sem o adaptador no `PATH`:** a execução agora para com "not installed". Rode `koi agents install claude` (ou `codex`) uma vez.
-- **As suas configurações continuam valendo.** `agent: claude` e os outros nomes no `.koi/yokai.yml` são os mesmos apelidos.
-- **As imagens de sandbox** não usam o registry. O Dockerfile que o Yokai gera instala o `claude-agent-acp` e o `codex-acp` com npm, e a sandbox procura o `claude-agent-acp` em vez do `npx`. Uma imagem que você montou antes para o Claude Code precisa de `npm install -g @agentclientprotocol/claude-agent-acp`.
+| `auth.type` | O que ele usa |
+| --- | --- |
+| `oauth-personal` | A conta Google logada nesta máquina |
+| `gemini-api-key` | A variável de ambiente `GEMINI_API_KEY` |
+| `oauth-business` | Uma conta Gemini Enterprise, com projeto e região do Google Cloud |
+| `agent-platform` | `GOOGLE_API_KEY`, ou Application Default Credentials com projeto e região |
+
+O arquivo é do Antigravity: o koi nunca grava nele e nunca faz o login por você.
+
+## 3. Escolha um modelo
+
+```yaml
+# .koi/yokai.yml
+agent: claude
+model: sonnet
+```
+
+Deixe `model` de fora para usar o padrão do agente. Para trocar, prefira o seletor do `yokai setup`, que lista os ids exatos que o agente oferece.
+
+| Agente | Como são os ids | Exemplo |
+| --- | --- | --- |
+| Claude Code | Os apelidos `haiku`, `sonnet` e `opus`, que seguem as versões da sua conta | `sonnet` |
+| Codex | Os ids do menu do Codex | `gpt-6-sol` |
+| Cursor | Ids diferentes dos nomes de exibição, alguns com opções entre colchetes | Escolha no `yokai setup` |
+| OpenCode | `provedor/modelo`, conforme os provedores conectados. O `/models` lista todos | `anthropic/claude-sonnet-5-5` |
+| Google Antigravity | Os ids que o Antigravity oferece | Escolha no `yokai setup` |
+
+No Codex, deixe `effort` sem valor na primeira execução. No Cursor, deixe sempre: ele não tem seletor de raciocínio, então o Yokai ignora o campo e avisa.
+
+[Agentes e modelos](/docs/yokai/models) traz um mapeamento completo de tiers.
+
+## 4. Prepare a sandbox
+
+Este passo só vale para quem roda em sandbox. O Dockerfile que o Yokai propõe instala o agente quando consegue:
+
+| Agente | Na imagem |
+| --- | --- |
+| Claude Code | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| Codex | `npm install -g @agentclientprotocol/codex-acp` |
+| OpenCode | `npm install -g opencode-ai@latest` |
+| Cursor | O build para de propósito até você pôr o `cursor-agent` na imagem, ou instalá-lo pelo `.koi/sandbox-setup.sh` |
+| Google Antigravity | Não há passo de instalação, e o `yokai doctor` não o procura dentro da VM. Coloque o agente na imagem você mesmo |
+
+A VM precisa das próprias credenciais. No Codex, prefira uma chave de API e `NO_BROWSER=1`. No OpenCode com Apple Container, rode `container exec -it yokai-<repo> opencode` e depois `/connect`: recriar a VM perde esse login.
+
+Veja [Faça login no agente](/docs/yokai/sandbox#faça-login-no-agente).
+
+## O que cada agente informa
+
+O medidor de contexto do cockpit e os tetos de gasto dependem do que o agente informa:
+
+- O Claude Code envia o uso enquanto trabalha, então o medidor atualiza ao vivo. Ele informa o custo, então o `--max-cost` funciona como teto.
+- O OpenCode informa o uso no fim de cada turno, e por isso o medidor pode mostrar `usage at turn end` durante o turno. Ele também informa o custo.
+- O Cursor não envia uso ao vivo. O cabeçalho do cockpit mostra `waiting` e o medidor mostra a janela declarada do modelo, e os dois são normais.
+- O Antigravity informa tokens, mas no nosso teste não informou custo. Use `--max-tokens` como teto.
+
+## Se não funcionar
+
+| O que você vê | O que fazer |
+| --- | --- |
+| `` `claude` is not installed `` (ou outro agente) | Rode `koi agents install` com o nome do agente. No Cursor, instale a CLI você mesmo |
+| O `koi agents install cursor` recusa: no checksum | É o esperado. Instale a CLI do Cursor você mesmo |
+| "needs a login" | Faça o login do passo 2 e rode `yokai doctor --probe` |
+| "needs a login" com `No authentication method selected`, ou `settings.json status=missing` no log | O arquivo de configuração do Antigravity ainda não existe. Crie-o como em [Login do Antigravity](#login-do-antigravity) |
+| Um id de modelo é recusado | Copie o id do seletor do `yokai setup`. No OpenCode, use o id completo `provedor/modelo` |
+| Aviso: `effort … exposes no … selection` | Remova `effort` do candidato do Cursor |
+| "Upgrade your plan to continue" no fluxo, e a fase não avança | O seu plano do Cursor está sem uso disponível. O Cursor informa um turno normal, então o Yokai vê um turno que não mudou nada |
+| O login funciona no host e falha numa VM da Apple | Faça o login dentro da VM, como no passo 4 |
+
+Outros problemas de instalação estão em [Problemas de instalação](/docs/koi/troubleshooting).

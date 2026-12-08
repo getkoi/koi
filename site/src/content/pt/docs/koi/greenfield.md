@@ -18,23 +18,13 @@ Blocos **Terminal** rodam no seu shell. Blocos **Agente de código** são mensag
 
 ## 1. Instale as ferramentas
 
-Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compatível. Instale o Claude Code, o Codex, o Cursor CLI, o OpenCode ou o Google Antigravity e faça login. O [guia de login dos agentes](/docs/yokai/cli#login-dos-agentes) lista os comandos. Depois, instale o koi (Koi 1.0 alpha):
+Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compatível com o Yokai.
+
+Instale o koi, a skill Junji e o `yokai` como em [Instalação](/docs/koi/install). Depois instale o agente e faça login, como em [Configurar o agente](/docs/koi/agents).
+
+Confira as ferramentas.
 
 **Terminal:**
-
-<!-- x-release-please-start-version -->
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.12/koi-installer.sh | sh
-```
-<!-- x-release-please-end -->
-
-Em seguida, deixe o `koi setup` instalar a skill Junji para o seu agente e o driver `yokai`, os dois na mesma versão:
-
-```bash
-koi setup
-```
-
-Confira as ferramentas:
 
 ```bash
 koi doctor

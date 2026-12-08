@@ -40,11 +40,7 @@ As etapas aprovadas continuam valendo se você sair. Rascunhos não aprovados pe
 
 ## Preparar pelo chat
 
-A skill auxiliar opcional `/yokai` faz as mesmas revisões pelo seu agente:
-
-```bash
-npx skills add getkoi/koi --skill yokai
-```
+A skill auxiliar opcional `/yokai` faz as mesmas revisões pelo seu agente. O `koi setup` a instala, como em [Instalação](/docs/koi/install).
 
 | No chat | O que você revisa |
 | --- | --- |

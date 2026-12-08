@@ -4,7 +4,7 @@
 // Every redirect here must agree with legacyTarget(), which the dev server
 // and the client router use; scripts/hosting.test.ts checks that.
 import { readdirSync } from "node:fs";
-import { mergedTopics, sandboxSections } from "../src/lib/legacy";
+import { mergedTopics, movedPages, sandboxSections } from "../src/lib/legacy";
 
 export const mediaCache =
   "public, max-age=86400, stale-while-revalidate=604800";
@@ -45,13 +45,16 @@ export function redirects(): [string, string][] {
     const [project, ...rest] = old.split("/");
     add(`/${project}/docs${rest.length ? "/" + rest.join("/") : ""}`, `/en/docs/${now}`);
   }
+  for (const [old, now] of movedPages) add(old, now);
   add("/blog", "/en/stories");
   add("/blog/harvest-engineering", "/en/stories/harvest-engineering");
   add("/yokai/recipes", "/en/recipes");
   add("/junji", "/en/docs/junji");
   add("/yokai", "/en/docs/yokai");
+  add("/docs/koi", "/docs");
+  add("/en/docs/koi", "/en/docs");
   for (const project of projects) {
-    add(`/${project}/docs`, `/en/docs/${project}`);
+    add(`/${project}/docs`, project === "koi" ? "/en/docs" : `/en/docs/${project}`);
     add(`/${project}/docs/**`, `/en/docs/${project}/**`);
   }
   return r;

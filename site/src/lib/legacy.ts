@@ -1,5 +1,10 @@
 export const mergedTopics = new Map([
   ["koi/decisions", "architecture/files"],
+  ["koi/agent-claude", "koi/agents"],
+  ["koi/agent-codex", "koi/agents"],
+  ["koi/agent-cursor", "koi/agents"],
+  ["koi/agent-opencode", "koi/agents"],
+  ["koi/agent-antigravity", "koi/agents"],
   ["koi/project-home", "architecture/files"],
   ["yokai/architecture", "architecture/phases"],
   ["yokai/build", "architecture/build-loop"],
@@ -11,6 +16,12 @@ export const mergedTopics = new Map([
   ["yokai/sensors/wire-your-bar", "yokai/sensors"],
 ]);
 
+// The getting-started page became the first-run topic under Koi.
+export const movedPages = new Map([
+  ["/guia", "/docs/koi/quickstart"],
+  ["/en/getting-started", "/en/docs/koi/quickstart"],
+]);
+
 export const sandboxSections = new Map([
   ["launch", ["iniciar-a-sandbox", "start-the-sandbox"]],
   ["sandbox-yml", ["preparar-a-imagem", "prepare-the-image"]],
@@ -19,6 +30,11 @@ export const sandboxSections = new Map([
 
 export function legacyTarget(path: string) {
   const clean = path.replace(/\/$/, "");
+  const moved = movedPages.get(clean);
+  if (moved) return moved;
+  // The overview topic is the documentation's first page.
+  if (clean === "/docs/koi") return "/docs";
+  if (clean === "/en/docs/koi" || clean === "/koi/docs") return "/en/docs";
   const sandbox = clean.match(
     /^(\/en\/docs\/yokai|\/docs\/yokai|\/yokai\/docs)\/sandbox\/([^/]+)$/,
   );

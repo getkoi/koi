@@ -18,19 +18,28 @@ kind: explanation
 
 ## When to use it
 
-Use Yokai when the plan is reviewed, the phases are on the board, and you want them to run on their own in a terminal, on a server or in CI. It suits overnight runs, long migrations and CI jobs. It stops and shows why when it needs you: a gated phase, a halt, or the end of the board. For a single phase you want to watch closely, `/junji next` in your agent is simpler, and `/junji goal` runs several in your agent's chat. [Run on its own](/en/docs/koi/autonomous) compares the two.
+Use Yokai when the plan is reviewed, the phases are on the board, and you want them to run on their own in a terminal, on a server or in CI. It suits overnight runs, long migrations and CI jobs.
 
-Yokai is a Rust program, the `yokai` command. It works with Claude Code, Codex, Cursor CLI, OpenCode and Google Antigravity, and with other agents from the ACP registry ([Agents](/en/docs/koi/agents)). It does not need the Junji skill installed; it reads the files Junji wrote.
+It stops and shows why when it needs you: a gated phase, a halt, or the end of the board.
 
-## What it adds over Junji alone
+For a single phase you want to watch closely, `/junji next` in your agent is simpler, and `/junji goal` runs several in the chat. [Run on its own](/en/docs/koi/autonomous) compares the two.
 
-- A second agent turn, the judge, reviews every change before Seal.
-- Checks run as reviewed scripts that Yokai executes itself, so the agent cannot report a pass it did not get.
-- Each phase can use a different model, chosen by tier.
-- Bookkeeping misses, such as a forgotten commit, are repaired automatically.
-- Runs can happen in a Linux sandbox built from a Dockerfile in your repository.
+Yokai is a Rust program, the `yokai` command. It does not need the Junji skill installed, because it reads the files Junji wrote.
 
-[How Yokai runs a phase](/en/docs/architecture/phases) explains the mechanism.
+## What Yokai adds to Junji
+
+Junji alone uses one agent, and that same agent writes the code and runs the checks. Yokai separates those roles:
+
+| Advantage | In practice |
+| --- | --- |
+| Several agents and models | Yokai talks to agents over ACP: Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity and others from the [registry](/en/docs/koi/agent-registry). Each phase and each role uses the pair you choose, so you spread cost and skill: a cheap model for mechanical phases, a strong one for the hard ones |
+| A judge after the coder | A second, read-only turn reviews every change. What it blocks goes back to the coder in the next iteration, before the commit |
+| Guides before, sensors after | The same guides go into every coder turn, before it acts. Afterwards the sensors decide whether the phase passed: they are reviewed scripts that Yokai runs itself, so the agent cannot report a pass it did not get |
+| Recovery | Bookkeeping misses, such as a forgotten commit, are repaired on their own. For the rest, a turn diagnoses the cause before the run stops |
+| Limits | A ceiling on cost, tokens and iterations per run |
+| Outside the chat | It runs in a terminal, on a server or in CI, and can use a Linux sandbox built from a Dockerfile in your repository |
+
+[Agents and models](/en/docs/yokai/models) shows how to split the tiers. [How Yokai runs a phase](/en/docs/architecture/phases) explains the mechanism.
 
 ## Where to start
 

@@ -18,7 +18,7 @@ For gate, sandbox, Build and recovery failures during a run, see [Run troublesho
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The agent does not recognize `/junji` | The skill is not installed for this agent, or the agent was not restarted | Run `koi setup` (or `npx skills add getkoi/koi --skill junji`; in Claude Code, `/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi`), then restart or reload skills |
+| The agent does not recognize `/junji` | The skill is not installed for this agent, or the agent was not restarted | Run `koi setup`, as in [Install](/en/docs/koi/install), then restart or reload skills |
 | `/junji` with no verb runs `begin` on a project you already started | No `BOARD.json` or `BACKLOG.md` in `.koi/run/` | Check the branch and the directory. A consolidated run has no board |
 | Junji refuses to write: both board formats exist | `BOARD.json` and `BACKLOG.md` are both in `.koi/run/` | Keep the file the run uses and delete the other |
 | `next` stops: two phases in flight | Two cards have `planning`, `building` or `sealing` | Set the one that is not really in progress back to `todo` |
@@ -29,18 +29,16 @@ For gate, sandbox, Build and recovery failures during a run, see [Run troublesho
 
 ## Yokai installation and preflight
 
+Problems installing an agent or signing in to it are in [Set up an agent](/en/docs/koi/agents#if-it-does-not-work).
+
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `koi: command not found` or `yokai: command not found` | The install directory is not on `PATH` | Add `~/.cargo/bin` (where the shell installer puts both) to `PATH`, or re-run the installer. `koi doctor` also flags an older copy earlier on `PATH` |
 | `koi doctor`: `yokai` differs from koi | The two binaries come from different releases | `koi update` installs the same release of both |
 | Doctor: `junji` skill not installed | The doctor did not find the skill in the agent's skill folders | Run `koi setup`. The `yokai` helper skill is optional |
-| Doctor or run: `` `…` is not installed (… no registry install); run `koi agents install …` `` | The agent's ACP binary is not on `PATH` and koi has not installed it | Run the command shown, for example `koi agents install claude`, or put the agent's own binary on `PATH`. See [Agents](/en/docs/koi/agents) |
-| `koi agents install` refuses: no checksum | The registry publishes no sha256 for this agent and it is not a GitHub release (Cursor today) | Install the agent yourself (`cursor-agent` for Cursor). Yokai uses it from `PATH` |
 | `koi agents install` refuses a `uvx` agent | koi cannot check Python packages yet | Install the agent yourself and put its binary on `PATH` |
 | Doctor: `update available … koi agents update <name>` | The cached registry has a newer version than the one koi installed | Run `koi agents update <name>` when it suits you; a run never updates on its own |
 | Doctor: agent marked unverified | The name is a registry id outside the five verified agents | It may work, but koi does not test it. Prefer `claude`, `codex`, `cursor`, `opencode` or `antigravity` |
-| `` `cursor` is not installed (no `cursor-agent` on PATH …) `` | Cursor's CLI is not on `PATH` | Install Cursor's CLI yourself; Yokai runs `cursor-agent acp`. The suggested `koi agents install cursor` refuses, because Cursor publishes no checksum |
-| Halts at once with an agent error | The agent is not signed in | Sign in through the agent (`claude auth login`, OpenCode `/connect`), then `yokai doctor --probe` |
 | Doctor: working folder ✗ | No `.koi/run/`, or you are not at the repository root | Run `/junji begin`, `plan` and `refine` first |
 | `not a git repo` | The directory is not inside Git | `git init` and make a first commit |
 | `` `…` is not an agent name `` | `agent` is neither one of the five names nor a registry id (spaces, capitals or paths are not names) | Use `claude`, `codex`, `cursor`, `opencode`, `antigravity` or an id from `koi agents list`, or pick an agent in `yokai setup` |

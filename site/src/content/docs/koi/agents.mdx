@@ -1,83 +1,139 @@
 ---
-title: Agents
-description: "Yokai drives a coding agent over ACP. It uses the agent's own binary from your PATH, or one you installed from the ACP registry with koi agents. A run never downloads an agent."
+title: Set up an agent
+description: "Install the agent Yokai drives, sign in and pick a model. The same steps cover Claude Code, Codex, Cursor, OpenCode and Google Antigravity."
 order: 17
-kind: reference
+kind: how-to
 ---
 
-## Where Yokai finds the agent
+Yokai drives a coding agent over the Agent Client Protocol (ACP). The steps are the same for the five agents koi tests, and the tables show what differs for each one.
 
-Yokai talks to a coding agent over the Agent Client Protocol (ACP). For each agent name it looks in this order:
+If you only use Junji in your agent's chat, skip this page: any agent that loads skills works.
 
-1. **Your `PATH`.** If the agent's own ACP binary is there, it wins. Nothing koi installed replaces it.
-2. **An install from `koi agents install`.** koi downloads the agent's release from the public [ACP registry](https://agentclientprotocol.com), checks its checksum and records it.
-3. **Neither.** The run stops before the first turn with "not installed" and the command to fix it, for example `koi agents install claude`.
+## Choose the agent
 
-A run never downloads, installs or upgrades an agent. Installing and updating are things you do, with `koi agents`.
+| Agent | Name in `.koi/yokai.yml` and `--agent` | ACP binary on `PATH` |
+| --- | --- | --- |
+| Claude Code | `claude` (the default) | `claude-agent-acp` |
+| Codex | `codex` | `codex-acp` |
+| Cursor | `cursor` | `cursor-agent` (run as `cursor-agent acp`) |
+| OpenCode | `opencode` | `opencode` (run as `opencode acp`) |
+| Google Antigravity | `antigravity` | None: it comes from koi only |
 
-## The agents
+Google's agent is Antigravity. Gemini CLI is not one of Yokai's agents, although `koi setup` can give it the Junji skill.
 
-Five agents are **verified**: koi tests them, and the short names below work in `.koi/yokai.yml`, `--agent` and the wizard.
+Other ids from the ACP registry also work, for example `--agent goose`, but koi does not test them. See [Agent registry](/en/docs/koi/agent-registry).
 
-| Name | Registry id | Binary on `PATH` that wins | Sign in | Setup |
-| --- | --- | --- | --- | --- |
-| `claude` | `claude-acp` | `claude-agent-acp` | `claude auth login`, or `ANTHROPIC_API_KEY` | [Claude Code](/en/docs/koi/agent-claude) |
-| `codex` | `codex-acp` | `codex-acp` | `codex login`, or `CODEX_API_KEY` / `OPENAI_API_KEY` | [Codex](/en/docs/koi/agent-codex) |
-| `cursor` | `cursor` | `cursor-agent` (run as `cursor-agent acp`) | `cursor-agent login` | [Cursor](/en/docs/koi/agent-cursor) |
-| `opencode` | `opencode` | `opencode` (run as `opencode acp`) | `opencode auth login` | [OpenCode](/en/docs/koi/agent-opencode) |
-| `antigravity` | `antigravity-acp` | none: install it with koi | A method in its settings file | [Google Antigravity](/en/docs/koi/agent-antigravity) |
+## 1. Install
 
-Each setup page covers install, sign-in, choosing a model, the sandbox image and what that agent reports.
-
-Any other id from the registry also works, for example `--agent goose`. koi labels it **unverified**: it may work, but koi does not test it. `koi agents list` shows both groups.
-
-Google's agent is Antigravity. Gemini CLI is not one of Yokai's agents (`koi setup` can still give it the Junji skill).
-
-## Commands
+If the agent's ACP binary is already on your `PATH`, Yokai uses it and you can skip this step. If it is not, install it with koi:
 
 ```bash
-koi agents list              # verified and unverified agents, where each resolves, updates
-koi agents install claude    # install one or more agents (aliases or registry ids)
-koi agents update            # update every agent koi installed; or name one
-koi agents remove claude     # forget an install and delete its files
+koi agents install claude    # or codex, opencode, antigravity
 ```
 
-`list` reads the registry from a cache that lasts 6 hours; `--refresh` fetches it now. Without a network, `list` uses the cached copy and says so. `install` and `update` always fetch the registry first.
+koi downloads the version the ACP registry publishes and checks its checksum before recording the install.
 
-`koi doctor` and `yokai doctor` show, for each agent, where it resolves (your `PATH` or the koi install), its version, whether it is verified, and whether the cached registry has a newer version. They never use the network for that.
+Cursor is the exception. It publishes no checksum, so `koi agents install cursor` refuses. Install the [Cursor](https://cursor.com/docs) CLI yourself so that `cursor-agent` is on your `PATH`.
 
-## Checksums
+## 2. Sign in
 
-koi never installs code it cannot check:
+Yokai has no login of its own: it reuses the agent's.
 
-- A binary archive is checked against the sha256 the registry publishes.
-- If the registry has none and the file is a GitHub release asset, koi uses the sha256 digest GitHub publishes for that asset.
-- If neither exists, koi refuses to install the agent and says why. Cursor is in this case today: install `cursor-agent` yourself and Yokai uses it from your `PATH`.
-- An npm agent is installed at the exact registry version, with install scripts turned off. koi records the package integrity from npm's lockfile and refuses if there is none.
-- Agents published only through `uvx` (Python) are refused. koi cannot check them yet.
+| Agent | How to sign in |
+| --- | --- |
+| Claude Code | `claude auth login`, `claude setup-token`, or the `ANTHROPIC_API_KEY` variable |
+| Codex | `codex login`, or `CODEX_API_KEY` / `OPENAI_API_KEY` |
+| Cursor | `cursor-agent login` |
+| OpenCode | `opencode auth login`, or `/connect` inside `opencode` |
+| Google Antigravity | A method in its settings file, [described below](#antigravity-sign-in) |
 
-Downloads are HTTPS only. koi unpacks zip, tar.gz and tar.bz2 archives and plain binaries. It never runs an installer (`.dmg`, `.pkg`, `.msi`, `.exe`) or an install script, and refuses archive entries that would land outside the agent's folder.
+Environment variables count in the environment that starts Yokai. Sign in before an unattended run, because a run without credentials stops at the first turn.
 
-## Where installs live
+Confirm with a real turn:
 
-```text
-~/.local/share/koi/agents/      # or $XDG_DATA_HOME/koi/agents, or $KOI_AGENTS_DIR
-  claude-acp/
-    installed.json              # id, version, command, checksum, install date
-    v_0.114.0/                  # the unpacked release
+```bash
+yokai doctor --probe
 ```
 
-Each install is unpacked in a staging folder, then moved into place in one step, and `installed.json` is written last. An interrupted install leaves no half-installed version.
+Without `--probe`, `yokai doctor` only says whether the API key for Claude Code or Codex is set. For OpenCode it always reminds you to sign in, because it can see the providers only with a turn.
 
-While a run uses a version, `koi agents update` and `koi agents remove` keep its files and say so. The next update or remove cleans them up.
+## Antigravity sign-in
 
-`KOI_AGENTS_DIR` points koi and Yokai at another folder, for example a throwaway one in CI.
+Antigravity reads its sign-in method from `~/.gemini/antigravity-acp/settings.json`. Until you choose one, a run stops before the first turn with "needs a login" and the list of methods.
 
-## Moving from earlier versions
+To use your Google account:
 
-Earlier versions had a fixed recipe per agent. Claude Code and Codex fell back to `npx -y @agentclientprotocol/<adapter>` with no version, so a run could download new code.
+```json
+{ "auth": { "type": "oauth-personal" } }
+```
 
-- **Nothing changes if the adapter is on your `PATH`.** `claude-agent-acp`, `codex-acp`, `cursor-agent` and `opencode` keep working as before.
-- **Claude Code or Codex without the adapter on `PATH`:** the run now stops with "not installed". Run `koi agents install claude` (or `codex`) once.
-- **Your settings keep working.** `agent: claude` and the other names in `.koi/yokai.yml` are the same aliases.
-- **Sandbox images** do not use the registry. The Dockerfile Yokai scaffolds installs `claude-agent-acp` and `codex-acp` with npm, and the sandbox checks for `claude-agent-acp` instead of `npx`. An image you built earlier for Claude Code needs `npm install -g @agentclientprotocol/claude-agent-acp` added.
+| `auth.type` | What it uses |
+| --- | --- |
+| `oauth-personal` | The Google account signed in on this machine |
+| `gemini-api-key` | The `GEMINI_API_KEY` environment variable |
+| `oauth-business` | A Gemini Enterprise account, with a Google Cloud project and location |
+| `agent-platform` | `GOOGLE_API_KEY`, or Application Default Credentials with a project and location |
+
+The file belongs to Antigravity: koi never writes it and never signs in for you.
+
+## 3. Choose a model
+
+```yaml
+# .koi/yokai.yml
+agent: claude
+model: sonnet
+```
+
+Leave `model` out to use the agent's default. To change it, prefer the picker in `yokai setup`, which lists the exact ids the agent offers.
+
+| Agent | What the ids look like | Example |
+| --- | --- | --- |
+| Claude Code | The aliases `haiku`, `sonnet` and `opus`, which follow the versions your account offers | `sonnet` |
+| Codex | The ids in your Codex menu | `gpt-6-sol` |
+| Cursor | Ids that differ from the display names, some with bracketed options | Pick it in `yokai setup` |
+| OpenCode | `provider/model`, depending on the providers you connected. `/models` lists them | `anthropic/claude-sonnet-5-5` |
+| Google Antigravity | The ids Antigravity offers | Pick it in `yokai setup` |
+
+For Codex, leave `effort` unset on the first run. For Cursor, always leave it out: it has no reasoning selector, so Yokai ignores the field and warns.
+
+[Agents and models](/en/docs/yokai/models) has a complete tier mapping.
+
+## 4. Prepare the sandbox
+
+This step applies only if you run in a sandbox. The Dockerfile Yokai proposes installs the agent when it can:
+
+| Agent | In the image |
+| --- | --- |
+| Claude Code | `npm install -g @agentclientprotocol/claude-agent-acp` |
+| Codex | `npm install -g @agentclientprotocol/codex-acp` |
+| OpenCode | `npm install -g opencode-ai@latest` |
+| Cursor | The build stops on purpose until you put `cursor-agent` in the image, or install it from `.koi/sandbox-setup.sh` |
+| Google Antigravity | There is no install step, and `yokai doctor` cannot look for it inside the VM. Put the agent in the image yourself |
+
+The VM needs its own credentials. For Codex, prefer an API key and `NO_BROWSER=1`. For OpenCode with Apple Container, run `container exec -it yokai-<repo> opencode` and then `/connect`: recreating the VM loses that sign-in.
+
+See [Sign the agent in](/en/docs/yokai/sandbox#sign-the-agent-in).
+
+## What each agent reports
+
+The cockpit's context meter and the spending ceilings depend on what the agent reports:
+
+- Claude Code sends usage while it works, so the meter updates live. It reports cost, so `--max-cost` works as a ceiling.
+- OpenCode reports usage at the end of each turn, which is why the meter can show `usage at turn end` during a turn. It also reports cost.
+- Cursor sends no live usage. The cockpit header shows `waiting` and the meter shows the model's declared window, and both are normal.
+- Antigravity reports tokens, but in our test it reported no cost. Use `--max-tokens` as the ceiling.
+
+## If it does not work
+
+| What you see | What to do |
+| --- | --- |
+| `` `claude` is not installed `` (or another agent) | Run `koi agents install` with the agent's name. For Cursor, install the CLI yourself |
+| `koi agents install cursor` refuses: no checksum | That is expected. Install the Cursor CLI yourself |
+| "needs a login" | Sign in as in step 2, then run `yokai doctor --probe` |
+| "needs a login" with `No authentication method selected`, or `settings.json status=missing` in the log | Antigravity's settings file does not exist yet. Create it as in [Antigravity sign-in](#antigravity-sign-in) |
+| A model id is refused | Copy the id from the picker in `yokai setup`. For OpenCode, use the full `provider/model` id |
+| Warning: `effort … exposes no … selection` | Remove `effort` from the Cursor candidate |
+| "Upgrade your plan to continue" in the stream, and the phase stops advancing | Your Cursor plan has no usage left. Cursor reports a normal turn, so Yokai sees a turn that changed nothing |
+| Sign-in works on the host and fails in an Apple VM | Sign in inside the VM, as in step 4 |
+
+Other setup problems are in [Setup problems](/en/docs/koi/troubleshooting).

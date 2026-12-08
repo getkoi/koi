@@ -5,7 +5,6 @@ type Routes = Exclude<keyof FileRoutesByTo, "/">;
 // A new file route requires a public pathname in each language.
 export const translated = {
   "/$locale": { pt: "/", en: "/en" },
-  "/$locale/getting-started": { pt: "/guia", en: "/en/getting-started" },
   "/$locale/docs": { pt: "/docs", en: "/en/docs" },
   "/$locale/docs/$": { pt: "/docs/$", en: "/en/docs/$" },
   "/$locale/stories": { pt: "/historias", en: "/en/stories" },
@@ -17,27 +16,31 @@ export const translated = {
     pt: "/historias/caminhos-do-koi",
     en: "/en/stories/koi-paths",
   },
+  "/$locale/stories/guides-and-sensors": {
+    pt: "/historias/guias-e-sensores",
+    en: "/en/stories/guides-and-sensors",
+  },
   "/$locale/author": { pt: "/autor", en: "/en/author" },
   "/$locale/recipes": { pt: "/receitas", en: "/en/recipes" },
   "/$locale/pricing": { pt: "/preco", en: "/en/pricing" },
 } as const satisfies Record<Routes, Record<Language, string>>;
 export type Page =
   | "home"
-  | "guide"
   | "docs"
   | "stories"
   | "article"
   | "ways"
+  | "sensors"
   | "author"
   | "recipes"
   | "pricing";
 export const sections = {
   home: "/$locale",
-  guide: "/$locale/getting-started",
   docs: "/$locale/docs",
   stories: "/$locale/stories",
   article: "/$locale/stories/harvest-engineering",
   ways: "/$locale/stories/koi-paths",
+  sensors: "/$locale/stories/guides-and-sensors",
   author: "/$locale/author",
   recipes: "/$locale/recipes",
   pricing: "/$locale/pricing",
@@ -50,7 +53,12 @@ function localized(lang: Language) {
     ]),
   ) as Record<Page, string>;
 }
-export const paths = { pt: localized("pt"), en: localized("en") };
+// Getting started is a handbook topic: the first run, under Koi.
+const firstRun = (lang: Language) => ({
+  ...localized(lang),
+  guide: translated["/$locale/docs"][lang] + "/koi/quickstart",
+});
+export const paths = { pt: firstRun("pt"), en: firstRun("en") };
 export function languageOf(path: string): Language {
   return /^\/en(\/|$)/.test(path) ? "en" : "pt";
 }

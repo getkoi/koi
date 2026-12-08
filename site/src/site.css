@@ -1134,14 +1134,10 @@ h2,
   color: var(--secondary);
   font-size: var(--index-size);
 }
-.rail-heading,
 .rail-toggle {
   font: 600 1em/1.45 var(--sans);
   letter-spacing: -0.025em;
   color: var(--ink);
-}
-.rail-heading {
-  margin: 0 0 0.85rem;
 }
 .rail-toggle {
   display: none;
@@ -1201,15 +1197,6 @@ h2,
 .rail-group .rail-tree {
   margin: 0.15rem 0 0.65rem;
   padding-inline-start: 0.85rem;
-}
-.rail-kind-label {
-  margin: 0.5rem 0 0;
-  padding-inline-start: 0.85rem;
-  font: 600 0.76rem/1.4 var(--sans);
-  color: var(--secondary);
-}
-.rail-group .rail-kind .rail-tree {
-  margin-block: 0.1rem 0.4rem;
 }
 .handbook-rail a[aria-current="page"] {
   background: var(--soft);
@@ -1338,9 +1325,6 @@ h2,
     border: 0;
     background: var(--wash);
     padding-inline: 0;
-  }
-  .rail-heading {
-    display: none;
   }
   .rail-toggle {
     display: flex;
@@ -1632,7 +1616,9 @@ select,
     gap: 0.5rem;
   }
 }
-@media (max-width: 39rem) {
+/* The links fold into the menu while the bar still fits on one row: with
+   the search beside them they need about 47rem. */
+@media (max-width: 50rem) {
   .desktop-nav,
   .repo-link {
     display: none;
@@ -1643,6 +1629,8 @@ select,
   .nav-control {
     min-width: 44px;
   }
+}
+@media (max-width: 39rem) {
   .top-inner {
     min-height: 3.7rem;
   }
@@ -1858,16 +1846,6 @@ select,
     :is(.handbook-page, main > :first-child:not(.handbook, .river-landing)) {
     animation: reading-enter 180ms var(--ease);
   }
-}
-
-.rail-reference {
-  font: 600 0.84rem/1.4 var(--sans);
-  color: var(--secondary);
-  letter-spacing: 0;
-  margin: 1.2rem 0 0.45rem;
-}
-.handbook-tasks .doc-list > a {
-  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .verb-card {
@@ -2386,4 +2364,158 @@ select,
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-block: 1rem 2rem;
+}
+
+/* Site search: the trigger in the top bar and its modal. */
+.search-trigger {
+  gap: 0.45rem;
+  padding-inline: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  color: var(--secondary);
+  cursor: pointer;
+}
+.search-trigger:hover {
+  color: var(--ink);
+  border-color: var(--control);
+}
+.search-trigger kbd {
+  margin-inline-start: 0.6rem;
+  font-size: 0.9em;
+}
+.search-dialog {
+  width: min(42rem, calc(100% - 2rem));
+  max-height: min(36rem, 78dvh);
+  margin-block-start: 12dvh;
+  padding: 0;
+  border: 1px solid var(--frame);
+  border-radius: var(--corner);
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--sans);
+  overscroll-behavior: contain;
+}
+.search-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.search-dialog::backdrop {
+  background: light-dark(rgb(0 0 0 / 28%), rgb(0 0 0 / 60%));
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+/* The ring goes around the whole field, icon included, with room on every
+   side: the field is inset from the modal's edge by its own margin. */
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.75rem;
+  padding-inline: 0.75rem;
+  border-radius: var(--corner);
+  color: var(--secondary);
+}
+.search-field:has(input:focus-visible) {
+  outline: 2px dashed var(--ink);
+  outline-offset: 0;
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.9rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 1.05rem var(--sans);
+}
+.search-field input:focus-visible {
+  outline: none;
+}
+.search-dialog ul,
+.search-status {
+  border-top: 1px solid var(--line);
+}
+.search-dialog ul {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0.4rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.search-dialog ul:empty {
+  display: none;
+}
+.search-dialog li a {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: var(--corner);
+  color: var(--secondary);
+  font-size: var(--index-size);
+  line-height: 1.4;
+  text-decoration: none;
+}
+.search-dialog li small {
+  font: 500 0.72rem/1.2 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.search-dialog li strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.search-dialog li strong span {
+  font-weight: 400;
+  color: var(--secondary);
+}
+.search-dialog li[aria-selected="true"] a {
+  background: var(--wash);
+}
+.search-dialog mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.search-status,
+.search-keys {
+  margin: 0;
+  padding: 0.7rem 1rem;
+  color: var(--secondary);
+  font-size: 0.9rem;
+}
+.search-status:empty {
+  display: none;
+}
+.search-keys {
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+}
+.search-keys kbd {
+  padding: 0.05rem 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 0.2rem;
+}
+/* The label and the shortcut need room the bar only has when wide. */
+@media (max-width: 64rem) {
+  .search-trigger {
+    border: 0;
+    color: var(--ink);
+  }
+  .search-trigger span,
+  .search-trigger kbd {
+    display: none;
+  }
+}
+@media (max-width: 55rem) {
+  .search-keys {
+    display: none;
+  }
+  .search-dialog {
+    margin-block-start: 1rem;
+    max-height: calc(100dvh - 2rem);
+  }
 }

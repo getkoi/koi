@@ -1,8 +1,12 @@
-import { published, storyTitle, waysTitle } from "../lib/site";
+import { published, sensorsTitle, storyTitle, waysTitle } from "../lib/site";
 import { paths, words, author, type Language } from "../lib/site";
 import { StoryTeaser } from "../ui/StoryTeaser";
-import { storyHtml, waysHtml } from "../generated/stories.json";
-export type Story = "article" | "ways";
+import {
+  sensorsHtml,
+  storyHtml,
+  waysHtml,
+} from "../generated/stories.json";
+export type Story = "article" | "ways" | "sensors";
 const stories = {
   article: {
     title: { pt: storyTitle, en: storyTitle },
@@ -16,6 +20,12 @@ const stories = {
     date: published.ways,
     shown: { pt: "3 dez. 2026", en: "Dec 3, 2026" },
   },
+  sensors: {
+    title: sensorsTitle,
+    html: sensorsHtml,
+    date: published.sensors,
+    shown: { pt: "7 dez. 2026", en: "Dec 7, 2026" },
+  },
 };
 export function Stories({ lang }: { lang: Language }) {
   return (
@@ -28,6 +38,7 @@ export function Stories({ lang }: { lang: Language }) {
             : "Field notes from building and using Koi."}
         </p>
       </header>
+      <StoryTeaser lang={lang} story="sensors" />
       <StoryTeaser lang={lang} story="ways" />
       <StoryTeaser lang={lang} />
     </div>

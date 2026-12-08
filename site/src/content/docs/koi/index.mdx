@@ -1,60 +1,110 @@
 ---
 title: "How Koi works"
-description: "You decide what changes and how to prove it works. Koi runs the phases on its own, checks each one, and only calls you in when it needs a decision or when the delivery is ready for you to try."
+description: "You agree on what changes and how to prove it works. Koi runs one phase at a time, checks each result, and only calls you in to decide or to try the delivery."
 order: 10
 kind: explanation
 ---
 
-## You plan, Koi runs
+You agree on what changes and how to prove it works. Koi runs one phase at a time, checks each result, and only calls you in to decide or to try the delivery.
 
-Say you ask an agent to migrate an API route. Without Koi, you sit beside the chat. The agent finishes a step, you read it, you tell it to go on. Most of that time is waiting.
+## In three steps
 
-With Koi, your time goes into the start. You and the agent agree on what changes and how to prove it works: a plan, a list of phases, and the commands that must pass for each one. Then Koi runs the phases on its own. Each phase reads the repository, does its work, runs the checks and commits. The next phase starts only when the checks pass.
+1. You plan. In the agent's chat, you agree on the change, the phases and the commands that prove each phase.
+2. Koi runs. In each phase it does the work, runs the checks and commits. The next phase starts only when the checks pass.
+3. You try it. When the phases are done, you use the delivery and close the run.
 
-<figure class="harvest-figure">
-<figcaption>Who does what</figcaption>
-<ol class="harvest-path">
-<li><strong>You decide</strong><span>The change, the phases, and the checks that prove each one works.</span></li>
-<li><strong>Koi runs</strong><span>Each phase plans, edits the code, runs the checks and commits. Then the next one starts.</span></li>
-<li><strong>Koi calls you</strong><span>When a phase needs your approval, when it cannot go on, or when the delivery is ready to try.</span></li>
-</ol>
+<figure class="diagram" aria-labelledby="dg-cycle-caption">
+<figcaption id="dg-cycle-caption">The cycle of a run</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-cycle-caption">
+<svg viewBox="0 0 560 224" width="560" height="224" role="img" aria-labelledby="dg-cycle-title dg-cycle-desc">
+<title id="dg-cycle-title">You plan, Koi runs phase by phase</title>
+<desc id="dg-cycle-desc">You define the plan and the phases. Koi runs a phase, verifies the result and commits. Once the commit is made, the next phase starts. When verification does not pass, the phase is gated or no phase is left, Koi stops and calls you.</desc>
+<defs><marker id="dg-cycle-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="120" height="48" rx="4"/>
+<text class="dg-label" x="60" y="48">You</text>
+<path class="dg-line" d="M124 48H164" marker-end="url(#dg-cycle-head)"/>
+<rect class="dg-box is-solid" x="168" y="24" width="168" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="252" y="48">Plan and phases</text>
+<path class="dg-line" d="M340 48H380" marker-end="url(#dg-cycle-head)"/>
+<rect class="dg-box" x="384" y="24" width="176" height="48" rx="4"/>
+<text class="dg-label" x="472" y="48">Runs the phase</text>
+<path class="dg-line" d="M512 76V140" marker-end="url(#dg-cycle-head)"/>
+<rect class="dg-box" x="384" y="144" width="176" height="48" rx="4"/>
+<text class="dg-label" x="472" y="168">Verifies</text>
+<path class="dg-line" d="M380 168H340" marker-end="url(#dg-cycle-head)"/>
+<text class="dg-note" x="360" y="132">passed</text>
+<rect class="dg-box" x="168" y="144" width="168" height="48" rx="4"/>
+<text class="dg-label" x="252" y="168">Commit</text>
+<path class="dg-line" d="M252 140V108H432V76" marker-end="url(#dg-cycle-head)"/>
+<text class="dg-note is-start" x="268" y="92">next phase</text>
+<path class="dg-line is-dashed" d="M472 196V208H60V76" marker-end="url(#dg-cycle-head)"/>
+<text class="dg-note is-start" x="76" y="112">stops and calls you</text>
+</svg>
+</div>
 </figure>
+
+Without Koi, you sit next to the chat telling the agent to go on. With it, your time goes to the start and to the end.
 
 ## When Koi calls you
 
-Koi sends no notifications. When it needs a person, it stops and shows why:
+Koi stops and shows the reason in three cases:
 
-- A phase is gated. You marked it as needing your approval, so the run waits for you.
-- A phase cannot pass. The checks stay red, or a cost ceiling is reached. The run halts with the reason on screen: `HALT` in the Yokai cockpit, or exit code `2` in headless mode.
-- No phase is left. The delivery is ready for you to try. Closing the run with `/junji consolidate` always needs a person.
+| Case | What happens |
+| --- | --- |
+| The phase is gated | You marked it that way, and the run waits for your approval |
+| The phase does not pass | The checks stay red, or the cost ceiling was reached |
+| The phases are done | The delivery is ready for you to try and close |
 
-In headless mode you can wire exit code `2` to an alert of your own. [Run on its own](/en/docs/koi/autonomous) has the recipes.
+It sends no notifications. [Run on its own](/en/docs/koi/autonomous) shows how to wire a stop to an alert of your own.
 
-## Why it can run alone
+## The memory stays in the repository
 
-Every phase starts with an empty context window. What it needs is in `.koi/run/`, committed with your code: the plan, the board, the decisions, and the outcome of each phase. So a run does not depend on one long chat. It can span many sessions, switch agents, or continue on another machine from the same branch. If a run stops halfway, the next launch continues from the card status. See [When a run stops](/en/docs/koi/resume).
+Each phase starts with an empty context and reads what it needs from `.koi/run/`, which is committed with the code:
 
-## Two tools, one folder
+| File | Holds |
+| --- | --- |
+| `PLAN.md` | What changes and why |
+| `BOARD.json` | The phases, the status of each one and the next action |
+| `CONTEXT.md` | The check commands and the project rules |
+| `NOTES.md` | The decisions that carry forward |
 
-[Junji](/en/docs/junji) is a skill for your coding agent. It surveys the repository, plans the change with you, and splits it into phases on the board. `/junji next` runs one phase while you watch. `/junji goal` runs the phases one after another, on its own, in your agent's chat. Each phase ends with your project's checks passing and a commit.
+That is why a run does not depend on one long chat: it can change session, agent or machine and continue from where it stopped.
 
-[Yokai](/en/docs/yokai) is an optional program that runs those phases in a terminal, on a server or in CI. It reads the same board, drives an agent through each phase, has a second agent turn review the change, and decides whether the phase passed by running reviewed scripts and checking Git. It never takes the agent's word for it.
+## Junji and Yokai
 
-Start with Junji alone. Add Yokai when you want a judge, recovery and a cost ceiling, or a run that does not need your agent's chat open. You stay in charge of the risky parts: mark a phase as gated and neither tool runs it without your explicit approval.
+Koi has two tools, and both read and write the same folder.
 
-[System overview](/en/docs/architecture) shows how the parts connect.
+<figure class="diagram" aria-labelledby="dg-tools-caption">
+<figcaption id="dg-tools-caption">Two tools, one folder</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-tools-caption">
+<svg viewBox="0 0 560 184" width="560" height="184" role="img" aria-labelledby="dg-tools-title dg-tools-desc">
+<title id="dg-tools-title">Junji and Yokai read and write the same folder</title>
+<desc id="dg-tools-desc">Junji runs in the agent's chat, where it plans and runs the phases. Yokai runs in a terminal or in CI, where it runs and verifies the phases. Both read and write the .koi/run/ folder, which holds the plan, the board, the checks and the notes.</desc>
+<defs><marker id="dg-tools-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="240" height="48" rx="4"/>
+<text class="dg-label" x="120" y="48">Junji · in the agent's chat</text>
+<path class="dg-line" d="M120 76V116" marker-start="url(#dg-tools-head)" marker-end="url(#dg-tools-head)"/>
+<text class="dg-note is-start" x="136" y="96">plans and runs</text>
+<rect class="dg-box" x="320" y="24" width="240" height="48" rx="4"/>
+<text class="dg-label" x="440" y="48">Yokai · terminal or CI</text>
+<path class="dg-line" d="M440 76V116" marker-start="url(#dg-tools-head)" marker-end="url(#dg-tools-head)"/>
+<text class="dg-note is-end" x="424" y="96">runs and verifies</text>
+<rect class="dg-box is-solid" x="0" y="120" width="560" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="144">.koi/run/ · plan, board, checks, notes</text>
+</svg>
+</div>
+</figure>
+
+[Junji](/en/docs/junji) is a skill for your coding agent. It plans the change with you and runs the phases in the chat.
+
+[Yokai](/en/docs/yokai) is an optional program that runs the same phases in a terminal or in CI. It drives the agent and decides whether a phase passed with reviewed scripts and Git, without relying on the agent's report.
+
+Start with Junji alone, and add Yokai when you want the run to go on without you.
 
 ## Where to start
 
-1. [Install](/en/docs/koi/install) the Junji skill, and Yokai if you want it.
-2. Follow [First run](/en/docs/koi/quickstart) in an existing repository, or the [walkthrough](/en/docs/koi/greenfield) to build a small app from an empty one.
+1. [Install](/en/docs/koi/install) koi and the Junji skill.
+2. Do the [First run](/en/docs/koi/quickstart) in a repository of yours.
 3. [Let the rest run on its own](/en/docs/koi/autonomous).
 
-To see every Junji verb in one run, follow the [Junji tutorial](/en/docs/junji/guide).
-
-If you just want to try it, the [first-run prompt](/en/getting-started) is a single message you paste into your agent.
-
-## Cards to read next
-
-- [![](/art/verbs/junji-card.webp) Junji · Prepare a change in your agent](/en/docs/junji)
-- [![](/art/verbs/yokai-card.webp) Yokai · Run prepared phases](/en/docs/yokai)
+To start from an empty repository, follow the [walkthrough](/en/docs/koi/greenfield).

@@ -2,13 +2,9 @@
 
 Todos os comandos do koi, verbos do Junji e comandos do Yokai em uma página, com o arquivo que cada um lê ou grava.
 
-## Instalação (Koi 1.0 alpha)
+## koi, no seu terminal
 
-<!-- x-release-please-start-version -->
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.12/koi-installer.sh | sh
-```
-<!-- x-release-please-end -->
+[Instalação](/docs/koi/install) traz o instalador e as opções do `koi setup`.
 
 ```bash
 koi setup                 # escolhe agentes; instala junji, a skill auxiliar do yokai e o yokai
@@ -22,13 +18,6 @@ koi agents remove claude  # esquece uma instalação e apaga os arquivos dela
 koi board status          # próxima ação e fase selecionada do quadro (JSON)
 koi board move            # um passo do fluxo; --outcome "…" ao selar
 yokai doctor --probe      # confere também o login do agente
-```
-
-`npx skills add getkoi/koi --skill junji` (ou `--skill yokai`) instala uma skill sem o `koi setup`. No Claude Code, as skills também são plugins:
-
-```text
-/plugin marketplace add getkoi/koi
-/plugin install junji@getkoi
 ```
 
 ## Junji, no seu agente

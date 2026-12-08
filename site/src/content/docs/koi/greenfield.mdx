@@ -26,23 +26,13 @@ Junji commands work in the agent that has the skill installed; they are not shel
 
 ## 1. Install the tools
 
-You need Git, Node.js 24 LTS with npm, and a supported coding agent. Install and sign in to Claude Code, Codex, Cursor CLI, OpenCode or Google Antigravity; the [agent login guide](/en/docs/yokai/cli#agent-login) lists the commands. Then install koi (Koi 1.0 alpha):
+You need Git, Node.js 24 LTS with npm, and a coding agent that Yokai supports.
+
+Install koi, the Junji skill and `yokai` as in [Install](/en/docs/koi/install). Then install the agent and sign in, as in [Set up an agent](/en/docs/koi/agents).
+
+Confirm the tools.
 
 **Terminal:**
-
-<!-- x-release-please-start-version -->
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.12/koi-installer.sh | sh
-```
-<!-- x-release-please-end -->
-
-Then let `koi setup` install the Junji skill for your agent and the `yokai` driver, both at the same version:
-
-```bash
-koi setup
-```
-
-Confirm the tools:
 
 ```bash
 koi doctor

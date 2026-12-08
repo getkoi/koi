@@ -31,7 +31,7 @@ Corrija o que o motivo aponta e comece a execução do mesmo jeito:
 
 Se uma fase foi interrompida no meio, o cartão mostra `planning`, `building` ou `sealing`. As duas ferramentas continuam desse ponto e reaproveitam o plano da fase que já existe. Não existe flag `--resume`: rodar de novo é o que faz a execução continuar.
 
-Se for trocar de agente, instale a skill Junji nele antes com `npx skills add getkoi/koi --skill junji`. O Yokai não precisa da skill.
+Se for trocar de agente, instale a skill Junji nele antes com `koi setup`, como em [Instalação](/docs/koi/install). O Yokai não precisa da skill.
 
 ## Quando todas as fases terminam
 

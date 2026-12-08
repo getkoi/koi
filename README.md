@@ -43,7 +43,7 @@ In your project, inside your coding agent:
 To let the rest run on its own, use `/junji goal`, or `yokai setup` and then `yokai` in a
 terminal. Yokai uses the agent's ACP binary from your `PATH`, or one you install from the ACP
 registry with `koi agents install <name>`; a run never downloads an agent. See
-[Agents](https://www.getkoi.dev/en/docs/koi/agents). Tori, the connector inside Yokai, speaks stable
+[Agent registry](https://www.getkoi.dev/en/docs/koi/agent-registry). Tori, the connector inside Yokai, speaks stable
 ACP v1 with the agent and keeps nothing but a session handle. See
 [Tori, the connector](https://www.getkoi.dev/en/docs/architecture/tori).
 
@@ -58,7 +58,7 @@ credentials out of commits, but a secret scanner in your gate and CI is yours to
 - [Junji tutorial](https://www.getkoi.dev/en/docs/junji/guide)
 - [Run on its own](https://www.getkoi.dev/en/docs/koi/autonomous)
 - [Security and privacy](https://www.getkoi.dev/en/docs/koi/security)
-- [Agents](https://www.getkoi.dev/en/docs/koi/agents)
+- [Set up an agent](https://www.getkoi.dev/en/docs/koi/agents)
 - [Tori, the connector](https://www.getkoi.dev/en/docs/architecture/tori)
 - [Yokai](https://www.getkoi.dev/en/docs/yokai)
 - [Command cheatsheet](https://www.getkoi.dev/en/docs/koi/cheatsheet)

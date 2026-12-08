@@ -16,7 +16,8 @@ test("prefix redirects agree with legacyTarget on samples", () => {
   expect(rules["/junji/docs/**"].redirect?.to).toBe("/en/docs/junji/**");
   expect(legacyTarget("/junji/docs/next")).toBe("/en/docs/junji/next");
   expect(legacyTarget("/read/en/yokai/build.md")).toBe("/read/en/architecture/build-loop.md");
-  expect(legacyTarget("/koi/docs")).toBe("/en/docs/koi");
+  expect(legacyTarget("/koi/docs")).toBe("/en/docs");
+  expect(legacyTarget("/docs/koi")).toBe("/docs");
 });
 
 test("redirects are permanent", () => {

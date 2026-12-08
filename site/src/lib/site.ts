@@ -68,7 +68,11 @@ export const shareImage = {
     en: "Ink illustration of two koi fish swimming past rocks.",
   },
 };
-export const published = { article: "2026-09-02", ways: "2026-12-03" };
+export const published = {
+  article: "2026-09-02",
+  ways: "2026-12-03",
+  sensors: "2026-12-07",
+};
 type JsonLd = Record<string, unknown>;
 export type HeadExtras = {
   type?: "website" | "article";
@@ -215,3 +219,7 @@ export const structured = {
 
 export const storyTitle = "Harvest Engineering";
 export const waysTitle = { pt: "Os caminhos do Koi", en: "The Paths of Koi" };
+export const sensorsTitle = {
+  pt: "Guias antes, sensores depois",
+  en: "Guides before, sensors after",
+};

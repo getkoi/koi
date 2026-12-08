@@ -62,32 +62,19 @@ O repositório é montado com leitura e escrita no mesmo caminho absoluto do hos
 
 ## A imagem
 
-A imagem é construída a partir de `.koi/Dockerfile.sandbox`, um arquivo do seu repositório. Ela precisa instalar o agente de código configurado e todas as ferramentas que os sensores chamam. O Yokai não instala agentes para você. O setup pode propor um Dockerfile. Approve and build salva o arquivo, faz o build da imagem e substitui a sandbox nomeada.
+A imagem é construída a partir de `.koi/Dockerfile.sandbox`, um arquivo do seu repositório. Ela precisa instalar o agente de código configurado e todas as ferramentas que os sensores chamam, porque o Yokai não instala agentes para você.
 
-```yaml
-# .koi/yokai.yml
-sandbox:
-  enabled: true
-  backend: docker
-  image: daylist-sandbox
-```
-
-`.koi/sandbox-setup.sh` é uma saída de emergência para a preparação que a imagem não consegue fazer. Prefira o Dockerfile.
+`.koi/sandbox-setup.sh` é uma saída de emergência para a preparação que a imagem não consegue fazer. Prefira o Dockerfile. [Sandboxes](/docs/yokai/sandbox#prepare-a-imagem) mostra como criar a imagem e o que o setup salva.
 
 ## Binários Linux
 
-A VM precisa de um `yokai` para Linux da mesma versão do binário do host. O lançador procura um nesta ordem:
+A VM precisa de um `yokai` para Linux da mesma versão do binário do host, porque isso mantém o supervisor dentro da VM idêntico ao do host. O lançador copia esse binário para a VM: usa um caminho que você indicou ou uma cópia já guardada, e, se não houver, baixa da release do GitHub e confere o `.sha256`.
 
-1. O caminho em `YOKAI_LINUX_BINARY`, se definido.
-2. Uma cópia guardada desta versão em `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>-v<version>`.
-3. Um download de `yokai-<arch>-unknown-linux-musl.tar.xz` da release `v<version>` no GitHub, conferido com o `.sha256` e depois guardado.
-4. Um build local antigo em `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>`, só se o download falhar.
-
-`<arch>` é a arquitetura do host, `aarch64` ou `x86_64`, porque a VM roda a mesma do host. Fixar a versão mantém o supervisor dentro da VM idêntico ao do host. `yokai doctor` mostra qual cópia a próxima execução vai usar. [Sandboxes](/docs/yokai/sandbox#binários-linux) cobre o caso de um build de desenvolvimento.
+`yokai doctor` mostra qual cópia a próxima execução vai usar. A ordem completa de busca está em [Sandboxes](/docs/yokai/sandbox#binários-linux).
 
 ## Revisão do gate e o ambiente
 
-Os sensores são revisados no ambiente em que vão rodar. A impressão digital da revisão em `.koi/yokai.yml` cobre o backend, a imagem, o Dockerfile e o hook de preparação. Trocar do host para a sandbox, ou refazer o build da imagem, pede um novo teste de fumaça dos mesmos scripts antes de o Yokai executar uma fase.
+Os sensores são revisados no ambiente em que vão rodar. Por isso, trocar do host para a sandbox, ou refazer o build da imagem, pede um novo teste de fumaça dos mesmos scripts. [Verificação no disco](/docs/architecture/verification#revisão-do-gate) explica a impressão digital que registra essa revisão.
 
 ## O que pode dar errado
 
