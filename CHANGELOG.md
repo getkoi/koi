@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0-alpha.13](https://github.com/getkoi/koi/compare/v1.0.0-alpha.12...v1.0.0-alpha.13) (2026-12-08)
+
+
+### Bug Fixes
+
+* **koi:** announce a release only once its files are attached ([#159](https://github.com/getkoi/koi/issues/159)) ([a3a66a1](https://github.com/getkoi/koi/commit/a3a66a13a07d7ac62b618e83b0bb6c42731ffe15))
+
+
+### Documentation
+
+* **site:** restructure the handbook, add site search and a sensors story ([#157](https://github.com/getkoi/koi/issues/157)) ([e56614b](https://github.com/getkoi/koi/commit/e56614bc692354cfe97780ce4d8363300bf14fb0))
+
 ## [1.0.0-alpha.12](https://github.com/getkoi/koi/compare/v1.0.0-alpha.11...v1.0.0-alpha.12) (2026-12-08)
 
 
