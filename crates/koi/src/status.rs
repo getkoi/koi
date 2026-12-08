@@ -3,8 +3,9 @@
 //! and never changes anything; `koi doctor` stays the full check with an exit code.
 
 use crate::doctor;
+use crate::panel::{self, Mark, Row, Section};
 use crate::setup::tilde;
-use crate::ui::{self, accent, bad, bold, ink, mute, ok, span, warn};
+use crate::ui::{self, accent, bold, mute, span, warn};
 use crate::VERSION;
 use anyhow::{Context, Result};
 use koi_shared::acp_agents::{self, NotInstalled, Source};
@@ -18,33 +19,6 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mark {
-    /// Installed and current.
-    Good,
-    /// Works, but something newer or matching exists.
-    Behind,
-    /// Not there, and that is allowed.
-    Absent,
-    /// Broken, or required and not there.
-    Bad,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Row {
-    mark: Mark,
-    name: String,
-    version: String,
-    place: String,
-    note: String,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Section {
-    title: &'static str,
-    rows: Vec<Row>,
-}
 
 /// What to do next: a command, and why. The lowest `rank` found wins.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +158,7 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
     }
     let mut sections = vec![Section {
         title: "Skills",
+        hint: "",
         rows,
     }];
 
@@ -223,6 +198,7 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
     };
     sections.push(Section {
         title: "Driver",
+        hint: "",
         rows: vec![row],
     });
 
@@ -298,6 +274,7 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
         }
         sections.push(Section {
             title: "ACP agents",
+            hint: "",
             rows,
         });
     }
@@ -351,6 +328,7 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
     if let Some(row) = row {
         sections.push(Section {
             title: "This repository",
+            hint: "",
             rows: vec![row],
         });
     }
@@ -361,22 +339,6 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
         next,
     }
 }
-
-/// `text` in exactly `width` columns: padded, or cut with an ellipsis.
-fn fit(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return format!("{text:<width$}");
-    }
-    let cut: String = text.chars().take(width.saturating_sub(1)).collect();
-    format!("{cut}…")
-}
-
-/// The widest the place column gets, and where a row's place starts: after the mark (6
-/// columns), the name (14) and the version (16).
-const PLACE_MAX: usize = 26;
-const NOTE_INDENT: usize = 36;
-/// Where a note that went under its row starts: under the version.
-const WRAP_INDENT: usize = 20;
 
 fn lines(status: &Status, width: u16) -> Vec<Line<'static>> {
     let mut top = vec![span("  koi", bold()), span(format!("  {VERSION}"), mute())];
@@ -390,55 +352,7 @@ fn lines(status: &Status, width: u16) -> Vec<Line<'static>> {
         Line::default(),
         Line::from(top),
     ];
-    for section in &status.sections {
-        lines.push(Line::default());
-        lines.push(Line::from(span(format!("  {}", section.title), mute())));
-        // Columns line up within a section. A note that does not fit beside its row goes on
-        // a line of its own under it, so nothing is cut at the right edge.
-        let place_width = section
-            .rows
-            .iter()
-            .map(|r| r.place.chars().count())
-            .max()
-            .unwrap_or(0)
-            .min(PLACE_MAX)
-            + 2;
-        let note_at = NOTE_INDENT + place_width;
-        for row in &section.rows {
-            let (mark, style) = match row.mark {
-                Mark::Good => ("✓", ok()),
-                Mark::Behind => ("↑", warn()),
-                Mark::Absent => ("·", mute()),
-                Mark::Bad => ("✗", bad()),
-            };
-            let quiet = matches!(row.mark, Mark::Good | Mark::Absent);
-            let note_style = if quiet { mute() } else { style };
-            let beside = note_at + row.note.chars().count() <= width as usize;
-            let mut spans = vec![
-                span(format!("    {mark} "), style),
-                span(
-                    fit(&row.name, 14),
-                    if row.mark == Mark::Absent {
-                        mute()
-                    } else {
-                        ink()
-                    },
-                ),
-                span(fit(&row.version, 16), ink()),
-                span(fit(&row.place, place_width), mute()),
-            ];
-            if beside {
-                spans.push(span(row.note.clone(), note_style));
-            }
-            lines.push(Line::from(spans));
-            if !beside {
-                lines.push(Line::from(vec![
-                    span(" ".repeat(WRAP_INDENT), ink()),
-                    span(row.note.clone(), note_style),
-                ]));
-            }
-        }
-    }
+    lines.extend(panel::section_lines(&status.sections, Some(width)));
     lines.extend([
         Line::default(),
         Line::from(vec![
@@ -697,18 +611,11 @@ mod tests {
         assert!(wide.contains(&format!("current  {agents}")), "{wide}");
         let narrow = text_at(&status, 80);
         assert!(
-            narrow.contains(&format!("current  \n{}{agents}", " ".repeat(WRAP_INDENT))),
+            narrow.contains(&format!("current  \n{}{agents}", " ".repeat(20))),
             "{narrow}"
         );
         for line in narrow.lines() {
             assert!(line.chars().count() <= 80, "{line}");
         }
-    }
-
-    #[test]
-    fn long_cells_are_cut_to_their_column() {
-        assert_eq!(fit("junji", 8), "junji   ");
-        assert_eq!(fit("Codex, Cursor, Gemini CLI", 10), "Codex, Cu…");
-        assert_eq!(fit("été", 3), "été");
     }
 }

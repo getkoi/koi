@@ -3,160 +3,277 @@
 //! Project readiness (agents, auth, gate, sandbox) stays yokai's: inside a junji project koi runs
 //! `yokai doctor` and shows its report instead of re-implementing it.
 
+use crate::panel::{self, Mark, Printer, Row, Section};
 use crate::setup::tilde;
+use crate::ui::{bad, bold, mute, ok, span, warn};
 use crate::VERSION;
 use anyhow::Result;
 use koi_shared::agents::{self, Homes};
+use ratatui::text::Line;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Level {
-    Ok,
-    Info,
-    Warn,
-    Fail,
-}
-
+/// What the checks found: rows in sections, and the commands that fix what is wrong.
+#[derive(Default)]
 struct Report {
-    worst: Level,
+    sections: Vec<Section>,
+    /// Each command once, with every reason to run it.
+    fixes: Vec<(String, String)>,
 }
 
 impl Report {
-    fn line(&mut self, level: Level, label: &str, detail: impl AsRef<str>) {
-        let mark = match level {
-            Level::Ok => "✓",
-            Level::Info => "·",
-            Level::Warn => "⚠",
-            Level::Fail => "✗",
-        };
-        println!("{mark} {label}: {}", detail.as_ref());
-        self.worst = self.worst.max(level);
+    fn fix(&mut self, command: impl Into<String>, why: impl Into<String>) {
+        let (command, why) = (command.into(), why.into());
+        match self.fixes.iter_mut().find(|(c, _)| *c == command) {
+            Some((_, whys)) if whys.split(" · ").any(|w| w == why) => {}
+            Some((_, whys)) => *whys = format!("{whys} · {why}"),
+            None => self.fixes.push((command, why)),
+        }
     }
+
+    fn count(&self, wanted: &[Mark]) -> usize {
+        self.sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .filter(|r| wanted.contains(&r.mark))
+            .count()
+    }
+}
+
+/// The yokai found on this machine: where, and the version it reports.
+struct Yokai {
+    path: PathBuf,
+    version: Option<String>,
+}
+
+fn gather(
+    repo: &Path,
+    homes: &Homes,
+    path_var: Option<&std::ffi::OsStr>,
+    exe: Option<&Path>,
+    yokai: Option<&Yokai>,
+) -> Report {
+    let mut report = Report::default();
+
+    // Binaries and PATH.
+    let mut rows = vec![Row::new(
+        Mark::Good,
+        "koi",
+        VERSION,
+        "this binary",
+        exe.map_or("?".into(), |p| tilde(p, homes)),
+    )];
+    rows.extend(path_row(&mut report, "koi", exe, path_var, homes));
+    match yokai {
+        Some(Yokai { path, version }) => {
+            let place = tilde(path, homes);
+            rows.push(match version.as_deref() {
+                Some(v) if v == VERSION => Row::new(Mark::Good, "yokai", v, "matches koi", place),
+                Some(v) => {
+                    report.fix("koi update", "yokai differs from koi");
+                    Row::new(Mark::Behind, "yokai", v, "differs from koi", place)
+                }
+                None => {
+                    report.fix("koi setup", "yokai reports no version");
+                    Row::new(Mark::Warn, "yokai", "—", "reports no version", place)
+                }
+            });
+            let canonical = path.canonicalize().ok();
+            rows.extend(path_row(
+                &mut report,
+                "yokai",
+                canonical.as_deref(),
+                path_var,
+                homes,
+            ));
+        }
+        None => rows.push(Row::new(
+            Mark::Absent,
+            "yokai",
+            "—",
+            "not installed",
+            "optional driver · koi setup installs it",
+        )),
+    }
+    report.sections.push(Section {
+        title: "Binaries",
+        hint: "",
+        rows,
+    });
+
+    let rows = skill_rows(&mut report, repo, homes, path_var);
+    report.sections.push(Section {
+        title: "Skills",
+        hint: "one row per installed copy",
+        rows,
+    });
+
+    // ACP agents: where each resolves (PATH or `koi agents install`), verified or not, and
+    // updates from the cached registry only (doctor never goes online for this).
+    let rows = match koi_shared::acp_agents::agents_dir() {
+        Some(dir) => {
+            let mut rows = Vec::new();
+            for (row, fix) in crate::agents::doctor_rows(&dir, path_var, homes) {
+                if let Some((command, why)) = fix {
+                    report.fix(command, why);
+                }
+                rows.push(row);
+            }
+            rows
+        }
+        None => vec![Row::new(
+            Mark::Warn,
+            "agents",
+            "—",
+            "no agents folder",
+            "HOME is not set",
+        )],
+    };
+    report.sections.push(Section {
+        title: "ACP agents",
+        hint: "",
+        rows,
+    });
+
+    // The junji project in this directory, if any.
+    let mut rows = Vec::new();
+    let board = repo.join(koi_board::DEFAULT_BOARD);
+    if board.is_file() {
+        rows.push(match koi_board::status(&board) {
+            Ok(s) => {
+                let action = s["nextAction"].as_str().unwrap_or_default();
+                Row::new(
+                    Mark::Good,
+                    "board",
+                    format!("{}/{} phases", s["completed"], s["total"]),
+                    s["phase"]["title"]
+                        .as_str()
+                        .unwrap_or("every phase is done"),
+                    if action.is_empty() {
+                        String::new()
+                    } else {
+                        format!("next: {action}")
+                    },
+                )
+            }
+            Err(e) => Row::new(
+                Mark::Bad,
+                "board",
+                "—",
+                "does not load",
+                format!("{e:#}").replace('\n', " "),
+            ),
+        });
+    }
+    if yokai.is_some() && !repo.join(".koi/run").is_dir() {
+        rows.push(Row::new(
+            Mark::Absent,
+            "yokai doctor",
+            "—",
+            "no .koi/run here",
+            "run it inside a junji project",
+        ));
+    }
+    if !rows.is_empty() {
+        report.sections.push(Section {
+            title: "This repository",
+            hint: "",
+            rows,
+        });
+    }
+    report
+}
+
+/// The last lines: whether the install is ready, then the commands that fix what is not.
+fn verdict(report: &Report, yokai_failed: bool) -> Vec<Line<'static>> {
+    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let problems = report.count(&[Mark::Bad]) + usize::from(yokai_failed);
+    let warnings = report.count(&[Mark::Behind, Mark::Warn]);
+    let headline = if problems > 0 {
+        let mut text = plural(problems, "problem");
+        if warnings > 0 {
+            text.push_str(&format!(", {}", plural(warnings, "warning")));
+        }
+        vec![
+            span("  ✗ ", bad()),
+            span("Not ready", bold()),
+            span(format!("  {text} · fix the ✗ rows above"), mute()),
+        ]
+    } else if warnings > 0 {
+        vec![
+            span("  ⚠ ", warn()),
+            span("Ready", bold()),
+            span(format!("  with {}", plural(warnings, "warning")), mute()),
+        ]
+    } else {
+        vec![
+            span("  ✓ ", ok()),
+            span("Ready", bold()),
+            span("  nothing to fix", mute()),
+        ]
+    };
+    let mut lines = vec![Line::default(), Line::from(headline)];
+    if !report.fixes.is_empty() {
+        lines.push(Line::default());
+        lines.extend(panel::next_lines("Next", &report.fixes));
+    }
+    lines.push(Line::default());
+    lines
 }
 
 pub fn run() -> Result<ExitCode> {
     let homes = crate::homes()?;
     let repo = std::env::current_dir()?;
     let path_var = std::env::var_os("PATH");
-    let mut report = Report { worst: Level::Ok };
-
-    // Binaries and PATH.
     let exe = std::env::current_exe()
         .ok()
         .and_then(|p| p.canonicalize().ok());
-    report.line(
-        Level::Ok,
-        "koi",
-        format!(
-            "{VERSION} ({})",
-            exe.as_deref().map_or("?".into(), |p| tilde(p, &homes))
-        ),
-    );
-    path_check(
-        &mut report,
-        "koi",
-        exe.as_deref(),
-        path_var.as_deref(),
+    let yokai = crate::yokai::find().map(|path| Yokai {
+        version: crate::yokai::version(&path),
+        path,
+    });
+    let report = gather(
+        &repo,
         &homes,
+        path_var.as_deref(),
+        exe.as_deref(),
+        yokai.as_ref(),
     );
-    let yokai = crate::yokai::find();
-    match yokai.as_ref().map(|p| (p, crate::yokai::version(p))) {
-        Some((path, Some(v))) if v == VERSION => {
-            report.line(
-                Level::Ok,
-                "yokai",
-                format!("{v} ({}), matches koi", tilde(path, &homes)),
-            );
-        }
-        Some((path, Some(v))) => report.line(
-            Level::Warn,
-            "yokai",
-            format!(
-                "{v} ({}) differs from koi {VERSION} — run `koi update`",
-                tilde(path, &homes)
-            ),
-        ),
-        Some((path, None)) => report.line(
-            Level::Warn,
-            "yokai",
-            format!(
-                "{} does not report a version — reinstall with `koi setup`",
-                path.display()
-            ),
-        ),
-        None => report.line(
-            Level::Info,
-            "yokai",
-            "not installed (optional driver) — `koi setup` installs it",
-        ),
-    }
-    if let Some(path) = &yokai {
-        let canonical = path.canonicalize().ok();
-        path_check(
-            &mut report,
-            "yokai",
-            canonical.as_deref(),
-            path_var.as_deref(),
-            &homes,
-        );
-    }
 
-    for (level, label, detail) in skill_lines(&repo, &homes, path_var.as_deref()) {
-        report.line(level, &label, detail);
-    }
+    let mut stdout = std::io::stdout();
+    let mut printer = Printer::stdout(&mut stdout);
+    printer.header("doctor")?;
+    printer.lines(panel::section_lines(&report.sections, printer.width()))?;
 
-    // ACP agents: where each resolves (PATH or `koi agents install`), verified or not, and
-    // updates from the cached registry only (doctor never goes online for this).
-    match koi_shared::acp_agents::agents_dir() {
-        Some(dir) => {
-            for (ok, detail) in crate::agents::doctor_lines(&dir, path_var.as_deref()) {
-                report.line(if ok { Level::Info } else { Level::Warn }, "agent", detail);
+    // yokai's own checks, inside a junji project: its report, as it prints it.
+    let mut yokai_failed = false;
+    if let Some(yokai) = yokai.as_ref().filter(|_| repo.join(".koi/run").is_dir()) {
+        printer.lines(vec![
+            Line::default(),
+            Line::from(vec![
+                span("  Project checks", mute()),
+                span("  yokai doctor", mute()),
+            ]),
+        ])?;
+        match Command::new(&yokai.path).arg("doctor").status() {
+            Ok(status) => yokai_failed = !status.success(),
+            Err(e) => {
+                yokai_failed = true;
+                printer.line(panel::said(
+                    Mark::Bad,
+                    "yokai doctor did not run",
+                    e.to_string(),
+                ))?;
             }
         }
-        None => report.line(Level::Warn, "agent", "HOME is not set; no agents folder"),
     }
 
-    // The board in this directory, if any.
-    let board = repo.join(koi_board::DEFAULT_BOARD);
-    if board.is_file() {
-        match koi_board::status(&board) {
-            Ok(s) => report.line(
-                Level::Ok,
-                "board",
-                format!(
-                    "{}/{} phases done; next action {}",
-                    s["completed"], s["total"], s["nextAction"]
-                ),
-            ),
-            Err(e) => report.line(Level::Fail, "board", format!("{e:#}")),
-        }
-    }
-
-    // yokai's own checks, inside a junji project.
-    if let Some(yokai) = &yokai {
-        if repo.join(".koi/run").is_dir() {
-            println!("\nyokai doctor:");
-            let status = Command::new(yokai).arg("doctor").status();
-            match status {
-                Ok(s) if s.success() => {}
-                Ok(_) => report.worst = report.worst.max(Level::Fail),
-                Err(e) => report.line(Level::Fail, "yokai doctor", e.to_string()),
-            }
-        } else {
-            report.line(
-                Level::Info,
-                "yokai doctor",
-                "no .koi/run here — run `koi doctor` in a junji project for yokai's project checks",
-            );
-        }
-    }
-
-    if report.worst == Level::Fail {
-        println!("\nnot ready — fix the ✗ lines above");
-        return Ok(ExitCode::FAILURE);
-    }
-    Ok(ExitCode::SUCCESS)
+    printer.lines(verdict(&report, yokai_failed))?;
+    Ok(if yokai_failed || report.count(&[Mark::Bad]) > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 /// One installed copy of a skill and the agents that read it.
@@ -216,95 +333,120 @@ pub fn skills(repo: &Path, homes: &Homes, path_var: Option<&std::ffi::OsStr>) ->
     found
 }
 
-/// The skill lines: each installed copy, then the detected agents that see no copy, then a
-/// failure when junji is installed for no agent at all.
-fn skill_lines(
+/// A skill as a row names it: the optional one is a helper.
+fn skill_name(skill: &agents::Skill) -> String {
+    if skill.optional {
+        format!("{} helper", skill.name)
+    } else {
+        skill.name.to_string()
+    }
+}
+
+/// The skill rows: each installed copy with the agents that read it, then the detected agents
+/// that see no copy, then a failure when junji is installed for no agent at all.
+fn skill_rows(
+    report: &mut Report,
     repo: &Path,
     homes: &Homes,
     path_var: Option<&std::ffi::OsStr>,
-) -> Vec<(Level, String, String)> {
+) -> Vec<Row> {
     let found = skills(repo, homes, path_var);
-    let mut lines = Vec::new();
+    let mut rows = Vec::new();
+    if !found.junji_somewhere {
+        report.fix(
+            "koi setup",
+            "the junji skill is not installed for any agent",
+        );
+        rows.push(Row::new(Mark::Bad, "junji", "—", "no agent has it", ""));
+    }
     for skill in agents::ALL {
         for copy in found.copies.iter().filter(|c| c.skill == skill) {
-            let (level, note) = match copy.version.as_deref() {
-                Some(v) if v == VERSION => (Level::Ok, v.to_string()),
-                Some(v) => (
-                    Level::Warn,
-                    format!("{v}, koi is {VERSION} — run `koi setup --sync` or `koi update`"),
-                ),
-                None => (Level::Warn, "no version".into()),
+            let (mark, place) = match copy.version.as_deref() {
+                Some(v) if v == VERSION => (Mark::Good, "current"),
+                Some(_) => {
+                    report.fix("koi setup --sync", "a skill is behind this koi");
+                    (Mark::Behind, "behind koi")
+                }
+                None => {
+                    report.fix("koi setup --sync", "a skill has no version");
+                    (Mark::Warn, "no version")
+                }
             };
-            lines.push((
-                level,
-                format!("{} skill ({})", skill.name, copy.agents.join(", ")),
-                format!("{note} ({})", tilde(&copy.path, homes)),
+            rows.push(Row::new(
+                mark,
+                skill_name(&skill),
+                copy.version.as_deref().unwrap_or("—"),
+                place,
+                format!("{} · {}", copy.agents.join(", "), tilde(&copy.path, homes)),
             ));
         }
         for (_, agent) in found.lacking.iter().filter(|(s, _)| *s == skill) {
-            let (level, detail) = if skill.optional {
-                (
-                    Level::Info,
-                    format!(
-                        "optional helper not installed — `koi setup --agent {}`",
-                        agent.id
-                    ),
+            let command = format!("koi setup --agent {}", agent.id);
+            rows.push(if skill.optional {
+                Row::new(
+                    Mark::Absent,
+                    skill_name(&skill),
+                    "—",
+                    "optional, not installed",
+                    format!("{} · {command}", agent.name),
                 )
             } else {
-                (
-                    Level::Warn,
-                    format!("not installed — {}", skill.install_hint(agent.id)),
+                if found.junji_somewhere {
+                    report.fix(command, format!("{} has no junji skill", agent.name));
+                }
+                Row::new(
+                    Mark::Warn,
+                    skill_name(&skill),
+                    "—",
+                    "not installed",
+                    agent.name,
                 )
-            };
-            lines.push((
-                level,
-                format!("{} skill ({})", skill.name, agent.name),
-                detail,
-            ));
+            });
         }
     }
-    if !found.junji_somewhere {
-        lines.push((
-            Level::Fail,
-            "junji skill".into(),
-            "not installed for any agent — run `koi setup`".into(),
-        ));
-    }
-    lines
+    rows
 }
 
-/// Warn when `name` on PATH is not `exe`, or `exe`'s folder is missing from PATH.
-fn path_check(
+/// A row when `name` on PATH is not `exe`, or `exe`'s folder is missing from PATH.
+fn path_row(
     report: &mut Report,
     name: &str,
     exe: Option<&Path>,
     path_var: Option<&std::ffi::OsStr>,
     homes: &Homes,
-) {
-    let Some(exe) = exe else { return };
+) -> Option<Row> {
+    let exe = exe?;
     let on_path: Vec<_> = agents::which_all(name, path_var)
         .into_iter()
         .filter_map(|p| p.canonicalize().ok())
         .collect();
     let dir = exe.parent().map(|d| tilde(d, homes)).unwrap_or_default();
     match on_path.first() {
-        None => report.line(
-            Level::Warn,
-            &format!("PATH ({name})"),
+        None => {
+            report.fix(
+                format!("export PATH=\"{dir}:$PATH\""),
+                "add it to your shell profile",
+            );
+            Some(Row::new(
+                Mark::Warn,
+                "PATH",
+                "—",
+                format!("{name} not on PATH"),
+                format!("{dir} is not on PATH"),
+            ))
+        }
+        Some(first) if first != exe => Some(Row::new(
+            Mark::Warn,
+            "PATH",
+            "—",
+            format!("{name} is shadowed"),
             format!(
-                "{dir} is not on PATH — add `export PATH=\"{dir}:$PATH\"` to your shell profile"
-            ),
-        ),
-        Some(first) if first != exe => report.line(
-            Level::Warn,
-            &format!("PATH ({name})"),
-            format!(
-                "`{name}` resolves to {} before {} — remove the older copy or reorder PATH",
+                "`{name}` runs {}, not {} · remove the older copy or reorder PATH",
                 tilde(first, homes),
                 tilde(exe, homes)
             ),
-        ),
-        Some(_) => {}
+        )),
+        Some(_) => None,
     }
 }
 
@@ -321,10 +463,9 @@ mod tests {
         .unwrap();
     }
 
-    fn labels(lines: &[(Level, String, String)]) -> Vec<(Level, &str)> {
-        lines
-            .iter()
-            .map(|(l, label, _)| (*l, label.as_str()))
+    fn cells(rows: &[Row]) -> Vec<(Mark, &str, &str)> {
+        rows.iter()
+            .map(|r| (r.mark, r.name.as_str(), r.note.as_str()))
             .collect()
     }
 
@@ -338,20 +479,34 @@ mod tests {
             install(&home.path().join(".claude/skills"), skill);
             install(&home.path().join(".agents/skills"), skill);
         }
-        let lines = skill_lines(repo.path(), &homes, None);
+        let mut report = Report::default();
+        let rows = skill_rows(&mut report, repo.path(), &homes, None);
         assert_eq!(
-            labels(&lines),
+            cells(&rows),
             vec![
-                (Level::Ok, "junji skill (Claude Code, OpenCode)"),
-                (Level::Ok, "junji skill (Codex, Cursor, Gemini CLI)"),
-                (Level::Ok, "yokai skill (Claude Code, OpenCode)"),
-                (Level::Ok, "yokai skill (Codex, Cursor, Gemini CLI)"),
+                (
+                    Mark::Good,
+                    "junji",
+                    "Claude Code, OpenCode · ~/.claude/skills/junji"
+                ),
+                (
+                    Mark::Good,
+                    "junji",
+                    "Codex, Cursor, Gemini CLI · ~/.agents/skills/junji"
+                ),
+                (
+                    Mark::Good,
+                    "yokai helper",
+                    "Claude Code, OpenCode · ~/.claude/skills/yokai"
+                ),
+                (
+                    Mark::Good,
+                    "yokai helper",
+                    "Codex, Cursor, Gemini CLI · ~/.agents/skills/yokai"
+                ),
             ]
         );
-        assert!(
-            lines[1].2.ends_with("(~/.agents/skills/junji)"),
-            "{lines:?}"
-        );
+        assert!(report.fixes.is_empty(), "{:?}", report.fixes);
     }
 
     #[test]
@@ -361,28 +516,72 @@ mod tests {
         let homes = Homes::at(home.path());
         std::fs::create_dir_all(home.path().join(".claude")).unwrap();
         install(&home.path().join(".agents/skills"), "junji");
-        let lines = skill_lines(repo.path(), &homes, None);
+        let mut report = Report::default();
+        let rows = skill_rows(&mut report, repo.path(), &homes, None);
         assert_eq!(
-            labels(&lines),
+            cells(&rows),
             vec![
                 (
-                    Level::Ok,
-                    "junji skill (Codex, Cursor, OpenCode, Gemini CLI)"
+                    Mark::Good,
+                    "junji",
+                    "Codex, Cursor, OpenCode, Gemini CLI · ~/.agents/skills/junji"
                 ),
-                (Level::Warn, "junji skill (Claude Code)"),
-                (Level::Info, "yokai skill (Claude Code)"),
+                (Mark::Warn, "junji", "Claude Code"),
+                (
+                    Mark::Absent,
+                    "yokai helper",
+                    "Claude Code · koi setup --agent claude"
+                ),
             ]
         );
-        assert!(
-            lines[1].2.contains("not installed — koi setup"),
-            "{lines:?}"
+        assert_eq!(
+            report.fixes,
+            [(
+                "koi setup --agent claude".to_string(),
+                "Claude Code has no junji skill".to_string()
+            )]
         );
     }
 
     #[test]
-    fn no_junji_anywhere_fails() {
+    fn no_junji_anywhere_fails_and_says_what_to_run() {
         let home = tempfile::tempdir().unwrap();
-        let lines = skill_lines(home.path(), &Homes::at(home.path()), None);
-        assert_eq!(labels(&lines), vec![(Level::Fail, "junji skill")]);
+        let report = gather(home.path(), &Homes::at(home.path()), None, None, None);
+        let skills = &report.sections[1];
+        assert_eq!(cells(&skills.rows), vec![(Mark::Bad, "junji", "")]);
+        let shown = panel::text(&verdict(&report, false));
+        assert!(shown.contains("✗ Not ready  1 problem"), "{shown}");
+        assert!(shown.contains("Next  koi setup"), "{shown}");
+    }
+
+    #[test]
+    fn a_fix_is_listed_once_with_every_reason() {
+        let mut report = Report::default();
+        report.fix("koi update", "yokai differs from koi");
+        report.fix("koi setup --sync", "a skill is behind this koi");
+        report.fix("koi setup --sync", "a skill is behind this koi");
+        report.fix("koi setup --sync", "a skill has no version");
+        assert_eq!(
+            report.fixes,
+            [
+                ("koi update".into(), "yokai differs from koi".into()),
+                (
+                    "koi setup --sync".to_string(),
+                    "a skill is behind this koi · a skill has no version".to_string()
+                ),
+            ]
+        );
+        report.sections.push(Section {
+            title: "Binaries",
+            hint: "",
+            rows: vec![
+                Row::new(Mark::Behind, "yokai", "0.0.1", "differs from koi", ""),
+                Row::new(Mark::Good, "koi", VERSION, "this binary", ""),
+            ],
+        });
+        let shown = panel::text(&verdict(&report, false));
+        assert!(shown.contains("⚠ Ready  with 1 warning\n"), "{shown}");
+        let shown = panel::text(&verdict(&report, true));
+        assert!(shown.contains("1 problem, 1 warning"), "{shown}");
     }
 }

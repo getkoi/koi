@@ -10,9 +10,14 @@ pub mod archive;
 pub mod install;
 pub mod source;
 
+use crate::panel::{self, said, Mark, Printer, Row, Section};
+use crate::setup::tilde;
+use crate::ui::{mute, span, warn};
 use anyhow::{bail, Context, Result};
 use koi_shared::acp_agents::{self, Known, Source, ALIASES};
+use koi_shared::agents::Homes;
 use koi_shared::registry::{self, Registry, REGISTRY_URL};
+use ratatui::text::Line;
 use source::{Freshness, Http, Origin};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -60,6 +65,8 @@ pub struct Env<'a> {
     pub platforms: Vec<&'static str>,
     pub path: Option<std::ffi::OsString>,
     pub url: String,
+    /// The user's home, to show paths under `~`.
+    pub homes: Option<Homes>,
 }
 
 pub fn run(args: &Args) -> Result<ExitCode> {
@@ -73,14 +80,18 @@ pub fn run(args: &Args) -> Result<ExitCode> {
         platforms: registry::current_platforms(),
         path: std::env::var_os("PATH"),
         url: REGISTRY_URL.to_string(),
+        homes: Homes::from_env(),
     };
-    let mut out = std::io::stdout();
-    match &args.command {
+    let mut stdout = std::io::stdout();
+    let mut out = Printer::stdout(&mut stdout);
+    let code = match &args.command {
         Command::List { refresh } => list(&env, *refresh, &mut out),
         Command::Install { agents } => install_all(&env, agents, &mut out),
         Command::Update { agent, all: _ } => update(&env, agent.as_deref(), &mut out),
         Command::Remove { agent } => remove(&env, agent, &mut out),
-    }
+    }?;
+    out.line(Line::default())?;
+    Ok(code)
 }
 
 fn known(name: &str) -> Result<Known> {
@@ -92,20 +103,41 @@ fn known(name: &str) -> Result<Known> {
     })
 }
 
-fn load(env: &Env, freshness: Freshness, out: &mut dyn std::io::Write) -> Result<Registry> {
-    let (reg, origin) = source::load(env.http, &env.url, env.cache.as_deref(), freshness)?;
+/// A path as the reports show it: under `~` when it is in the user's home.
+fn shown(env: &Env, path: &Path) -> String {
+    match &env.homes {
+        Some(homes) => tilde(path, homes),
+        None => path.display().to_string(),
+    }
+}
+
+/// Loads the registry under a spinner and says so when it is a cached copy.
+fn load(env: &Env, freshness: Freshness, out: &mut Printer) -> Result<Registry> {
+    let (reg, origin) = out.spin("reading the ACP registry", || {
+        source::load(env.http, &env.url, env.cache.as_deref(), freshness)
+    })?;
     match origin {
         Origin::Network => {}
-        Origin::Cache(age, None) => writeln!(
-            out,
-            "· registry: cached {} ago (`koi agents list --refresh` fetches it now)",
-            human(age)
-        )?,
-        Origin::Cache(age, Some(why)) => writeln!(
-            out,
-            "⚠ registry: offline ({why}); using the copy cached {} ago",
-            human(age)
-        )?,
+        Origin::Cache(age, None) => out.lines(vec![
+            Line::default(),
+            Line::from(span(
+                format!(
+                    "  registry cached {} ago · koi agents list --refresh fetches it now",
+                    human(age)
+                ),
+                mute(),
+            )),
+        ])?,
+        Origin::Cache(age, Some(why)) => out.lines(vec![
+            Line::default(),
+            Line::from(span(
+                format!(
+                    "  ⚠ registry offline ({why}); using the copy cached {} ago",
+                    human(age)
+                ),
+                warn(),
+            )),
+        ])?,
     }
     Ok(reg)
 }
@@ -121,49 +153,69 @@ fn human(d: std::time::Duration) -> String {
 }
 
 /// `koi agents list`.
-pub fn list(env: &Env, refresh: bool, out: &mut dyn std::io::Write) -> Result<ExitCode> {
+pub fn list(env: &Env, refresh: bool, out: &mut Printer) -> Result<ExitCode> {
+    out.header("agents")?;
     let freshness = if refresh {
         Freshness::Fresh
     } else {
         Freshness::Cached
     };
     let reg = load(env, freshness, out)?;
-    writeln!(out, "Verified agents (koi tests these):")?;
-    for alias in ALIASES {
-        let entry = reg.get(alias.registry_id);
-        let version = entry.map_or("—", |a| a.version.as_str());
-        let status = status(env, &reg, alias.alias);
-        writeln!(
-            out,
-            "  {:<12} {:<16} {:<11} {status}",
-            alias.alias, alias.registry_id, version
-        )?;
-    }
-    let others: Vec<_> = reg
+    let mut updates = 0;
+    let mut row = |name: &str, version: &str, kinds: Option<String>| {
+        let (mark, place, note) = state(env, &reg, name);
+        updates += usize::from(mark == Mark::Behind);
+        let note = match kinds {
+            Some(kinds) if note.is_empty() => kinds,
+            Some(kinds) => format!("{kinds} · {note}"),
+            None => note,
+        };
+        Row::new(mark, name, version, place, note)
+    };
+    let mut sections = vec![Section {
+        title: "Verified",
+        hint: "koi tests these",
+        rows: ALIASES
+            .iter()
+            .map(|alias| {
+                let version = reg
+                    .get(alias.registry_id)
+                    .map_or("—", |a| a.version.as_str());
+                row(alias.alias, version, None)
+            })
+            .collect(),
+    }];
+    let others: Vec<Row> = reg
         .agents
         .iter()
         .filter(|a| !ALIASES.iter().any(|al| al.registry_id == a.id))
+        .map(|a| row(&a.id, &a.version, Some(dist_kinds(a))))
         .collect();
     if !others.is_empty() {
-        writeln!(
-            out,
-            "\nUnverified agents (in the registry, not tested by koi; install by id):"
-        )?;
-        for a in others {
-            let kinds = dist_kinds(a);
-            let status = status(env, &reg, &a.id);
-            writeln!(
-                out,
-                "  {:<22} {:<11} {:<10} {status}",
-                a.id, a.version, kinds
-            )?;
-        }
+        sections.push(Section {
+            title: "Unverified",
+            hint: "in the registry, not tested by koi · install by id",
+            rows: others,
+        });
     }
-    writeln!(
-        out,
-        "\nInstall with `koi agents install <name>`. Agents live in {}.",
-        env.agents_dir.display()
-    )?;
+    out.lines(panel::section_lines(&sections, out.width()))?;
+
+    let mut steps = Vec::new();
+    if updates > 0 {
+        steps.push((
+            "koi agents update".to_string(),
+            format!(
+                "{updates} installed agent{} a newer version",
+                if updates == 1 { " has" } else { "s have" }
+            ),
+        ));
+    }
+    steps.push((
+        "koi agents install <name>".to_string(),
+        format!("checksum-verified, into {}", shown(env, &env.agents_dir)),
+    ));
+    out.line(Line::default())?;
+    out.lines(panel::next_lines("Next", &steps))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -181,23 +233,28 @@ fn dist_kinds(a: &registry::RegistryAgent) -> String {
     k.join("+")
 }
 
-/// Where `name` resolves today, plus update and checksum notes.
-fn status(env: &Env, reg: &Registry, name: &str) -> String {
+/// Where `name` resolves today: the mark, the state in a few words, and a note about an update
+/// or about why koi cannot install it.
+fn state(env: &Env, reg: &Registry, name: &str) -> (Mark, String, String) {
     match acp_agents::resolve(name, env.path.as_deref(), Some(&env.agents_dir)) {
         Ok(r) => match &r.source {
-            Source::Path => format!("on PATH: {} (wins)", r.program.display()),
+            Source::Path => (Mark::Good, "on PATH, wins".into(), shown(env, &r.program)),
             Source::Registry(rec) => match acp_agents::update_available(reg, rec) {
-                Some(v) => format!(
-                    "installed {} · update available: {v} → koi agents update {}",
-                    rec.version,
-                    r.known.short()
+                Some(_) => (
+                    Mark::Behind,
+                    format!("installed {}", rec.version),
+                    format!("update available · koi agents update {}", r.known.short()),
                 ),
-                None => format!("installed {}", rec.version),
+                None => (Mark::Good, "installed".into(), "current".into()),
             },
         },
-        Err(acp_agents::NotInstalled::Broken(..)) => "broken install → reinstall".into(),
+        Err(acp_agents::NotInstalled::Broken(..)) => (
+            Mark::Bad,
+            "broken install".into(),
+            acp_agents::install_command(name),
+        ),
         Err(_) => {
-            let checksum_note = reg
+            let caveat = reg
                 .get(acp_agents::lookup(name).map_or(name, |k| match k.alias {
                     Some(a) => a.registry_id,
                     None => name,
@@ -213,31 +270,31 @@ fn status(env: &Env, reg: &Registry, name: &str) -> String {
                                 && source::github_release_asset(&t.archive).is_none()
                                 && a.distribution.npx.is_none() =>
                         {
-                            Some(" (no checksum published: koi will refuse to install it)")
+                            Some("no checksum published: koi will refuse to install it")
                         }
                         None if a.distribution.npx.is_none() && a.distribution.uvx.is_some() => {
-                            Some(" (uvx only: not installable by koi yet)")
+                            Some("uvx only: not installable by koi yet")
                         }
-                        None if a.distribution.npx.is_none() => {
-                            Some(" (no build for this platform)")
-                        }
+                        None if a.distribution.npx.is_none() => Some("no build for this platform"),
                         _ => None,
                     }
                 })
                 .unwrap_or("");
-            format!("not installed{checksum_note}")
+            (Mark::Absent, "not installed".into(), caveat.into())
         }
     }
 }
 
 /// `koi agents install <names…>`.
-pub fn install_all(env: &Env, names: &[String], out: &mut dyn std::io::Write) -> Result<ExitCode> {
+pub fn install_all(env: &Env, names: &[String], out: &mut Printer) -> Result<ExitCode> {
     let wanted: Vec<Known> = names.iter().map(|n| known(n)).collect::<Result<_>>()?;
+    out.header("agents install")?;
     let reg = load(env, Freshness::Fresh, out)?;
     let mut failed = false;
     for k in wanted {
+        out.line(Line::default())?;
         if let Err(e) = install_one(env, &reg, &k, out) {
-            writeln!(out, "✗ {}: {e:#}", k.requested)?;
+            out.line(said(Mark::Bad, k.requested.clone(), format!("{e:#}")))?;
             failed = true;
         }
     }
@@ -248,68 +305,74 @@ pub fn install_all(env: &Env, names: &[String], out: &mut dyn std::io::Write) ->
     })
 }
 
-fn install_one(env: &Env, reg: &Registry, k: &Known, out: &mut dyn std::io::Write) -> Result<()> {
+fn install_one(env: &Env, reg: &Registry, k: &Known, out: &mut Printer) -> Result<()> {
     if let Ok(Some(rec)) = acp_agents::read_record(&env.agents_dir, &k.id) {
         if reg.get(&k.id).is_some_and(|a| a.version == rec.version) {
-            writeln!(
-                out,
-                "✓ {} {} is already installed ({})",
-                rec.id,
-                rec.version,
-                rec.command.display()
-            )?;
+            out.line(said(
+                Mark::Good,
+                format!("{} {}", rec.id, rec.version),
+                format!("already installed · {}", shown(env, &rec.command)),
+            ))?;
             return Ok(());
         }
     }
     let plan = install::plan(k, reg, &env.platforms, env.http)?;
-    writeln!(out, "▸ installing {}", plan.describe().join("\n"))?;
-    let rec = install::execute(&plan, &env.agents_dir, env.http, env.tools)?;
+    // What is about to be downloaded, from where, and the checksum it must match.
+    let described = plan.describe();
+    let mut told = vec![Line::from(vec![
+        span("  ▸ ", crate::ui::accent()),
+        span(described[0].clone(), crate::ui::bold()),
+    ])];
+    told.extend(
+        described[1..]
+            .iter()
+            .map(|detail| Line::from(span(format!("  {detail}"), mute()))),
+    );
+    out.lines(told)?;
+    let rec = out.spin(&format!("installing {}", plan.agent.id), || {
+        install::execute(&plan, &env.agents_dir, env.http, env.tools)
+    })?;
     let check = rec
         .checksum
         .as_ref()
-        .map(|c| format!("{} verified", c.algorithm))
+        .map(|c| format!("{} verified · ", c.algorithm))
         .unwrap_or_default();
-    writeln!(
-        out,
-        "✓ {} {} installed ({check}) → {}",
-        rec.id,
-        rec.version,
-        rec.command.display()
-    )?;
+    out.line(said(
+        Mark::Good,
+        format!("{} {} installed", rec.id, rec.version),
+        format!("{check}{}", shown(env, &rec.command)),
+    ))?;
     report_cleanup(env, &rec.id, Some(&rec.dir), out)?;
     if let Ok(r) = acp_agents::resolve(&k.requested, env.path.as_deref(), Some(&env.agents_dir)) {
         if r.source == Source::Path {
-            writeln!(
-                out,
-                "· note: {} on PATH still wins over this install for `{}`",
-                r.program.display(),
-                k.short()
-            )?;
+            out.line(said(
+                Mark::Warn,
+                format!("{} on PATH still wins", shown(env, &r.program)),
+                format!("over this install for `{}`", k.short()),
+            ))?;
         }
     }
     Ok(())
 }
 
-fn report_cleanup(
-    env: &Env,
-    id: &str,
-    keep: Option<&str>,
-    out: &mut dyn std::io::Write,
-) -> Result<()> {
+fn report_cleanup(env: &Env, id: &str, keep: Option<&str>, out: &mut Printer) -> Result<()> {
     for c in install::cleanup(&env.agents_dir, id, keep)? {
-        match c {
-            install::Cleaned::Removed(v) => writeln!(out, "· removed old version {id}/{v}")?,
-            install::Cleaned::KeptInUse(v) => writeln!(
-                out,
-                "· kept {id}/{v}: a running agent uses it (a later install or update removes it)"
-            )?,
-        }
+        out.line(match c {
+            install::Cleaned::Removed(v) => {
+                said(Mark::Absent, format!("removed old version {id}/{v}"), "")
+            }
+            install::Cleaned::KeptInUse(v) => said(
+                Mark::Absent,
+                format!("kept {id}/{v}"),
+                "a running agent uses it; a later install or update removes it",
+            ),
+        })?;
     }
     Ok(())
 }
 
 /// `koi agents update [<name>|--all]`.
-pub fn update(env: &Env, name: Option<&str>, out: &mut dyn std::io::Write) -> Result<ExitCode> {
+pub fn update(env: &Env, name: Option<&str>, out: &mut Printer) -> Result<ExitCode> {
     let targets: Vec<String> = match name {
         Some(n) => {
             let k = known(n)?;
@@ -330,23 +393,40 @@ pub fn update(env: &Env, name: Option<&str>, out: &mut dyn std::io::Write) -> Re
             .map(|r| r.id)
             .collect(),
     };
+    out.header("agents update")?;
     if targets.is_empty() {
-        writeln!(out, "· no agents installed by koi (see `koi agents list`)")?;
+        out.lines(vec![
+            Line::default(),
+            said(
+                Mark::Absent,
+                "no agents installed by koi",
+                "koi agents list shows what there is",
+            ),
+        ])?;
         return Ok(ExitCode::SUCCESS);
     }
     let reg = load(env, Freshness::Fresh, out)?;
+    out.line(Line::default())?;
     let mut failed = false;
     for id in targets {
         let Ok(Some(rec)) = acp_agents::read_record(&env.agents_dir, &id) else {
             continue;
         };
         match acp_agents::update_available(&reg, &rec) {
-            None => writeln!(out, "✓ {id} {} is current", rec.version)?,
+            None => out.line(said(Mark::Good, format!("{id} {}", rec.version), "current"))?,
             Some(v) => {
-                writeln!(out, "▸ {id} {} → {v}", rec.version)?;
+                out.line(said(
+                    Mark::Behind,
+                    format!("{id} {} → {v}", rec.version),
+                    "",
+                ))?;
                 let k = known(&id)?;
                 if let Err(e) = install_one(env, &reg, &k, out) {
-                    writeln!(out, "✗ {id}: {e:#} ({} stays installed)", rec.version)?;
+                    out.line(said(
+                        Mark::Bad,
+                        id.clone(),
+                        format!("{e:#} ({} stays installed)", rec.version),
+                    ))?;
                     failed = true;
                 }
             }
@@ -360,20 +440,28 @@ pub fn update(env: &Env, name: Option<&str>, out: &mut dyn std::io::Write) -> Re
 }
 
 /// `koi agents remove <name>`.
-pub fn remove(env: &Env, name: &str, out: &mut dyn std::io::Write) -> Result<ExitCode> {
+pub fn remove(env: &Env, name: &str, out: &mut Printer) -> Result<ExitCode> {
     let k = known(name)?;
+    out.header("agents remove")?;
+    out.line(Line::default())?;
     match install::remove(&env.agents_dir, &k.id)? {
-        None => writeln!(out, "· `{name}` is not installed by koi")?,
+        None => out.line(said(
+            Mark::Absent,
+            format!("{name} is not installed by koi"),
+            "",
+        ))?,
         Some((rec, cleaned)) => {
             let version = rec.map(|r| format!(" {}", r.version)).unwrap_or_default();
-            writeln!(out, "✓ removed {}{version}", k.id)?;
+            out.line(said(Mark::Good, format!("removed {}{version}", k.id), ""))?;
             for c in cleaned {
                 if let install::Cleaned::KeptInUse(v) = c {
-                    writeln!(
-                        out,
-                        "· kept {}/{v}: a running agent uses it; run `koi agents remove {name}` again later",
-                        k.id
-                    )?;
+                    out.line(said(
+                        Mark::Absent,
+                        format!("kept {}/{v}", k.id),
+                        format!(
+                            "a running agent uses it; run koi agents remove {name} again later"
+                        ),
+                    ))?;
                 }
             }
         }
@@ -392,13 +480,18 @@ pub fn reported_names(agents_dir: &Path) -> Vec<String> {
     names
 }
 
-/// One line per verified alias and installed agent for `koi doctor`: where it resolves, its
-/// version, verified or not, and updates from the cached registry (no network).
-pub fn doctor_lines(agents_dir: &Path, path: Option<&std::ffi::OsStr>) -> Vec<(bool, String)> {
+/// One row per verified alias and installed agent for `koi doctor`, with the command that
+/// fixes it and why: where it resolves, its version, verified or not, and updates from the
+/// cached registry (no network).
+pub fn doctor_rows(
+    agents_dir: &Path,
+    path: Option<&std::ffi::OsStr>,
+    homes: &Homes,
+) -> Vec<(Row, Option<(String, String)>)> {
     let reg = acp_agents::cached_registry();
-    let mut lines = Vec::new();
+    let mut rows = Vec::new();
     for name in reported_names(agents_dir) {
-        let line = match acp_agents::resolve(&name, path, Some(agents_dir)) {
+        rows.push(match acp_agents::resolve(&name, path, Some(agents_dir)) {
             Ok(r) => {
                 let trust = if r.known.verified() {
                     "verified"
@@ -407,44 +500,70 @@ pub fn doctor_lines(agents_dir: &Path, path: Option<&std::ffi::OsStr>) -> Vec<(b
                 };
                 match &r.source {
                     Source::Path => (
-                        true,
-                        format!("{name}: {} (PATH, {trust})", r.program.display()),
+                        Row::new(
+                            Mark::Good,
+                            name,
+                            "—",
+                            "on PATH",
+                            format!("{trust} · {}", tilde(&r.program, homes)),
+                        ),
+                        None,
                     ),
                     Source::Registry(rec) => {
-                        let update = reg
+                        let installed =
+                            format!("{trust} · installed {}", acp_agents::date(rec.installed_at));
+                        match reg
                             .as_ref()
                             .and_then(|g| acp_agents::update_available(g, rec))
-                            .map(|v| {
-                                format!(
-                                    " · update available: {v} → koi agents update {}",
-                                    r.known.short()
+                        {
+                            Some(v) => {
+                                let short = r.known.short().to_string();
+                                (
+                                    Row::new(
+                                        Mark::Behind,
+                                        name,
+                                        rec.version.clone(),
+                                        format!("{v} available"),
+                                        installed,
+                                    ),
+                                    Some((
+                                        format!("koi agents update {short}"),
+                                        format!("{short} has a newer version"),
+                                    )),
                                 )
-                            })
-                            .unwrap_or_default();
-                        (
-                            update.is_empty(),
-                            format!(
-                                "{name}: {} {} (registry install, {trust}, {}){update}",
-                                rec.id,
-                                rec.version,
-                                acp_agents::date(rec.installed_at)
+                            }
+                            None => (
+                                Row::new(
+                                    Mark::Good,
+                                    name,
+                                    rec.version.clone(),
+                                    "koi agents",
+                                    installed,
+                                ),
+                                None,
                             ),
-                        )
+                        }
                     }
                 }
             }
-            Err(acp_agents::NotInstalled::Broken(_, why)) => (
-                false,
-                format!("{name}: broken install ({why}) → koi agents install {name}"),
-            ),
-            Err(_) => (
-                true,
-                format!("{name}: not installed (`koi agents install {name}`)"),
-            ),
-        };
-        lines.push(line);
+            Err(acp_agents::NotInstalled::Broken(_, why)) => {
+                let command = format!("koi agents install {name}");
+                let reason = format!("the {name} install is broken");
+                (
+                    Row::new(Mark::Warn, name, "—", "broken install", why.to_string()),
+                    Some((command, reason)),
+                )
+            }
+            Err(_) => {
+                let command = format!("koi agents install {name}");
+                (
+                    Row::new(Mark::Absent, name, "—", "not installed", command),
+                    None,
+                )
+            }
+        });
     }
-    lines
+    rows
 }
 
 #[cfg(test)]
@@ -463,6 +582,7 @@ mod tests {
             platforms: vec!["darwin-aarch64"],
             path: Some(tmp.join("bin").into_os_string()),
             url: "https://registry.test/registry.json".into(),
+            homes: Some(Homes::at(tmp)),
         }
     }
 
@@ -479,22 +599,29 @@ mod tests {
         let http = FakeHttp::with(&[("https://registry.test/registry.json", FIXTURE.to_vec())]);
         let e = env(tmp.path(), &http, &NoTools);
         let mut out = Vec::new();
-        let _ = list(&e, false, &mut out).unwrap();
+        let _ = list(&e, false, &mut Printer::plain(&mut out)).unwrap();
         let text = String::from_utf8(out).unwrap();
-        let verified = text.find("Verified agents").unwrap();
-        let unverified = text.find("Unverified agents").unwrap();
+        let verified = text.find("  Verified  koi tests these").unwrap();
+        let unverified = text
+            .find("  Unverified  in the registry, not tested by koi")
+            .unwrap();
         assert!(verified < unverified, "{text}");
         for alias in ["claude", "codex", "cursor", "opencode", "antigravity"] {
-            let at = text.find(&format!("  {alias} ")).unwrap();
+            let at = text.find(&format!("    · {alias} ")).unwrap();
             assert!(at < unverified, "{alias} is listed as verified\n{text}");
         }
-        assert!(text[unverified..].contains("goose"), "{text}");
-        assert!(text[unverified..].contains("fast-agent"), "{text}");
+        assert!(text[unverified..].contains("· goose"), "{text}");
+        assert!(text[unverified..].contains("· fast-agent"), "{text}");
         assert!(
             text.contains("no checksum published: koi will refuse to install it"),
             "cursor's missing checksum is said up front\n{text}"
         );
-        assert!(text.contains("uvx only"), "{text}");
+        assert!(text.contains("uvx · uvx only"), "{text}");
+        assert!(
+            text.contains("  Next  koi agents install <name>   checksum-verified, into ~/agents"),
+            "{text}"
+        );
+        assert!(!text.contains('\x1b'), "plain text away from a terminal");
     }
 
     #[test]
@@ -502,16 +629,92 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let http = FakeHttp::default();
         let e = env(tmp.path(), &http, &NoTools);
-        assert!(install_all(&e, &["$(id)".into()], &mut Vec::new()).is_err());
+        let mut out = Vec::new();
+        assert!(install_all(&e, &["$(id)".into()], &mut Printer::plain(&mut out)).is_err());
+        assert!(out.is_empty(), "nothing is printed for a name koi refuses");
         assert!(http.requests().is_empty());
     }
 
     #[test]
-    fn doctor_lines_show_resolution_without_the_network() {
+    fn install_update_and_remove_say_what_they_did() {
+        use sha2::{Digest, Sha256};
         let tmp = tempfile::tempdir().unwrap();
-        let lines = doctor_lines(&tmp.path().join("agents"), None);
-        let text: Vec<String> = lines.iter().map(|(_, l)| l.clone()).collect();
-        assert!(text[0].contains("claude: not installed (`koi agents install claude`)"));
-        assert_eq!(lines.len(), 5);
+        let archive = archive::tests::tar_gz(&[
+            ("bin/", tar::EntryType::Directory, b""),
+            ("bin/agent", tar::EntryType::Regular, b"#!/bin/sh\n"),
+        ]);
+        let sha: String = Sha256::digest(&archive)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let url = "https://example.com/goose.tar.gz";
+        let registry = serde_json::json!({"version": "1.0.0", "agents": [{
+            "id": "goose", "name": "Goose", "version": "1.0.0", "description": "test",
+            "distribution": {"binary": {"darwin-aarch64": {
+                "archive": url, "cmd": "./bin/agent", "args": ["acp"], "sha256": sha
+            }}}
+        }]});
+        let http = FakeHttp::with(&[
+            (
+                "https://registry.test/registry.json",
+                serde_json::to_vec(&registry).unwrap(),
+            ),
+            (url, archive),
+        ]);
+        let e = env(tmp.path(), &http, &NoTools);
+        let run = |command: &dyn Fn(&mut Printer) -> Result<ExitCode>| {
+            let mut out = Vec::new();
+            let code = command(&mut Printer::plain(&mut out)).unwrap();
+            assert_eq!(code, ExitCode::SUCCESS);
+            String::from_utf8(out).unwrap()
+        };
+
+        let text = run(&|out| install_all(&e, &["goose".into()], out));
+        assert!(text.contains("agents install\n"), "{text}");
+        assert!(
+            text.contains("  ▸ Goose 1.0.0 (goose, unverified"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("sha256:   {sha}")), "{text}");
+        assert!(
+            text.contains(
+                "  ✓ goose 1.0.0 installed  sha256 verified · ~/agents/goose/v_1.0.0/bin/agent"
+            ),
+            "{text}"
+        );
+        let text = run(&|out| install_all(&e, &["goose".into()], out));
+        assert!(
+            text.contains("  ✓ goose 1.0.0  already installed · ~/agents"),
+            "{text}"
+        );
+        let text = run(&|out| update(&e, None, out));
+        assert!(text.contains("  ✓ goose 1.0.0  current"), "{text}");
+        let text = run(&|out| remove(&e, "goose", out));
+        assert!(text.contains("  ✓ removed goose 1.0.0"), "{text}");
+        let text = run(&|out| remove(&e, "goose", out));
+        assert!(text.contains("  · goose is not installed by koi"), "{text}");
+    }
+
+    #[test]
+    fn doctor_rows_show_resolution_without_the_network() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rows = doctor_rows(&tmp.path().join("agents"), None, &Homes::at(tmp.path()));
+        assert_eq!(rows.len(), 5);
+        let (row, fix) = &rows[0];
+        assert_eq!(
+            (
+                row.mark,
+                row.name.as_str(),
+                row.place.as_str(),
+                row.note.as_str()
+            ),
+            (
+                Mark::Absent,
+                "claude",
+                "not installed",
+                "koi agents install claude"
+            )
+        );
+        assert!(fix.is_none(), "an agent that is not installed is no fault");
     }
 }

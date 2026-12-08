@@ -91,23 +91,32 @@ fn setup_installs_skills_for_detected_agents_and_doctor_reports_them() {
     let doctor = koi(&home, &work, &["doctor"]);
     let report = text(&doctor);
     assert_eq!(doctor.status.code(), Some(0), "{report}");
-    assert!(
-        report.contains(&format!("✓ junji skill (Claude Code, OpenCode): {VERSION}")),
-        "{report}"
-    );
-    assert!(
-        report.contains(&format!(
-            "✓ junji skill (Codex, Cursor, Gemini CLI): {VERSION} (~/.agents/skills/junji)"
-        )),
-        "{report}"
-    );
+    for copy in [
+        "Claude Code, OpenCode · ~/.claude/skills/junji",
+        "Codex, Cursor, Gemini CLI · ~/.agents/skills/junji",
+    ] {
+        let row = report.lines().find(|l| l.ends_with(copy));
+        assert!(
+            row.is_some_and(|l| l.starts_with("    ✓ junji ") && l.contains(VERSION)),
+            "{copy}\n{report}"
+        );
+    }
+    assert!(report.contains("⚠ Ready"), "{report}");
+    assert!(!report.contains('\x1b'), "plain text away from a terminal");
     assert!(report.contains("not on PATH"), "{report}");
 
     // An older copy is refreshed by --sync; already-current copies are left alone.
     let skill_md = home.join(".claude/skills/junji/SKILL.md");
     fs::write(&skill_md, "---\nmetadata:\n  version: \"0.0.1\"\n---\n").unwrap();
     let doctor = koi(&home, &work, &["doctor"]);
-    assert!(text(&doctor).contains("0.0.1, koi is"), "{}", text(&doctor));
+    let report = text(&doctor);
+    assert!(
+        report.lines().any(|l| l.starts_with("    ↑ junji ")
+            && l.contains("0.0.1")
+            && l.contains("behind koi")),
+        "{report}"
+    );
+    assert!(report.contains("koi setup --sync"), "{report}");
     let sync = koi(
         &home,
         &work,
@@ -181,22 +190,18 @@ fn doctor_reports_skills_of_named_agents_without_config_folders() {
     let report = text(&doctor);
     assert_eq!(doctor.status.code(), Some(0), "{report}");
     for skill in ["junji", "yokai"] {
-        assert!(
-            report.contains(&format!(
-                "✓ {skill} skill (Claude Code, OpenCode): {VERSION} (~/.claude/skills/{skill})"
-            )),
-            "{report}"
-        );
-        assert!(
-            report.contains(&format!(
-                "✓ {skill} skill (Codex, Cursor, Gemini CLI): {VERSION} (~/.agents/skills/{skill})"
-            )),
-            "{report}"
-        );
+        for copy in [
+            format!("Claude Code, OpenCode · ~/.claude/skills/{skill}"),
+            format!("Codex, Cursor, Gemini CLI · ~/.agents/skills/{skill}"),
+        ] {
+            let row = report.lines().find(|l| l.ends_with(&copy));
+            assert!(
+                row.is_some_and(|l| l.starts_with("    ✓ ") && l.contains(VERSION)),
+                "{copy}\n{report}"
+            );
+        }
         assert_eq!(
-            report
-                .matches(&format!("~/.agents/skills/{skill})"))
-                .count(),
+            report.matches(&format!("~/.agents/skills/{skill}")).count(),
             1,
             "{report}"
         );

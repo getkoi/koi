@@ -37,7 +37,8 @@ disposable context windows. It ships as method + runtimes:
   - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI, `agents` installer).
     The wizard's screen is `src/setup/wizard.rs`, the update's `src/update/screen.rs`, the bare
     `koi` panel `src/status.rs`; their step list is `src/progress.rs` and their look `src/ui.rs`
-    (framework ADR-0016/0017/0018).
+    (framework ADR-0016/0017/0018). The panel, `koi doctor` and `koi agents` share the row layout
+    and the stream printer in `src/panel.rs` (ADR-0019).
   - `crates/koi-board/` — the one JSON board implementation (status, move, locked atomic edits) that
     `koi board` and yokai share.
   - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs, the daily
