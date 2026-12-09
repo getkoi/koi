@@ -18,8 +18,8 @@ install-path = "CARGO_HOME"
 hosting = "github"
 # Two apps ship from one release at one version: `koi` (the user-facing installer,
 # koi-installer.sh) and `yokai` (yokai-installer.sh, which `koi setup` runs for the same
-# version). `koi update` moves both with axoupdater, reading the installers' receipts
-# (framework ADR-0015). The standalone `<app>-update` binaries stay for older installs.
+# version). `koi update` moves both by running these installers over the installs their
+# receipts name (framework ADR-0015, ADR-0020). The standalone `<app>-update` binaries stay for older installs.
 install-updater = true
 # release-please creates the tag and the GitHub Release (with the changelog);
 # dist only uploads artifacts to that existing release.

@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as ReleasesDotjsonRouteImport } from './routes/releases[.]json'
 import { Route as LocaleIndexRouteImport } from './routes/$locale.index'
 import { Route as LocalePricingRouteImport } from './routes/$locale.pricing'
 import { Route as LocaleDocsIndexRouteImport } from './routes/$locale.docs.index'
@@ -23,6 +24,11 @@ import { Route as LocaleStoriesHarvestEngineeringRouteImport } from './routes/$l
 import { Route as LocaleStoriesKoiPathsRouteImport } from './routes/$locale.stories.koi-paths'
 import { Route as LocaleStoriesNotAHammerRouteImport } from './routes/$locale.stories.not-a-hammer'
 
+const ReleasesDotjsonRoute = ReleasesDotjsonRouteImport.update({
+  id: '/releases.json',
+  path: '/releases.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LocaleIndexRoute = LocaleIndexRouteImport.update({
   id: '/$locale/',
   path: '/$locale/',
@@ -92,6 +98,7 @@ const LocaleStoriesNotAHammerRoute = LocaleStoriesNotAHammerRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
+  '/releases.json': typeof ReleasesDotjsonRoute
   '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
@@ -107,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/$locale/stories/': typeof LocaleStoriesIndexRoute
 }
 export interface FileRoutesByTo {
+  '/releases.json': typeof ReleasesDotjsonRoute
   '/$locale/pricing': typeof LocalePricingRoute
   '/$locale': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
@@ -123,6 +131,7 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/releases.json': typeof ReleasesDotjsonRoute
   '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
@@ -140,6 +149,7 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/releases.json'
     | '/$locale/pricing'
     | '/$locale/'
     | '/$locale/docs/$'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/$locale/stories/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/releases.json'
     | '/$locale/pricing'
     | '/$locale'
     | '/$locale/docs/$'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/$locale/stories'
   id:
     | '__root__'
+    | '/releases.json'
     | '/$locale/pricing'
     | '/$locale/'
     | '/$locale/docs/$'
@@ -186,6 +198,7 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  ReleasesDotjsonRoute: typeof ReleasesDotjsonRoute
   LocalePricingRoute: typeof LocalePricingRoute
   LocaleIndexRoute: typeof LocaleIndexRoute
   LocaleDocsSplatRoute: typeof LocaleDocsSplatRoute
@@ -203,6 +216,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/releases.json': {
+      id: '/releases.json'
+      path: '/releases.json'
+      fullPath: '/releases.json'
+      preLoaderRoute: typeof ReleasesDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$locale/': {
       id: '/$locale/'
       path: '/$locale'
@@ -298,6 +318,7 @@ declare module '@tanstack/react-router' {
 }
 
 const rootRouteChildren: RootRouteChildren = {
+  ReleasesDotjsonRoute: ReleasesDotjsonRoute,
   LocalePricingRoute: LocalePricingRoute,
   LocaleIndexRoute: LocaleIndexRoute,
   LocaleDocsSplatRoute: LocaleDocsSplatRoute,

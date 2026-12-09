@@ -168,12 +168,13 @@ At each phase change also update the human labels by hand: "Koi 1.0 alpha" in
   pins its downloads (`koi-skills.tar.gz`, `yokai-installer.sh`) to its own version. Each release PR
   rewrites the version in those snippets (see [What a release PR bumps](#what-a-release-pr-bumps)),
   so `main` and the site always point at the newest release once the PR merges.
-- `koi update` (axoupdater over the installers' receipts) follows prereleases while the installed
+- `koi update` (the site's `/releases.json`, then the release installers over the installs their
+  receipts name; GitHub's API through axoupdater is the fallback, framework ADR-0020) follows prereleases while the installed
   koi is a prerelease, moves `koi` and `yokai` to the same tag, then runs the new `koi setup --sync`
   to re-copy the installed skills. `--prerelease` forces prereleases from a final release. The
   standalone `koi-update`/`yokai-update` binaries stay for older installs.
 - `koi` and `yokai` print "koi X available — run `koi update`" at most once a day, from a cached
-  check refreshed by a detached `curl` (never in CI, headless runs, the sandbox or without a
+  check refreshed by a detached `curl` from the site's `/releases.json` (never in CI, headless runs, the sandbox or without a
   terminal; `KOI_NO_UPDATE_CHECK=1` turns it off).
 - The sandbox's Linux `yokai` download uses the exact tag `v<version>` of the running binary, so
   prereleases work the same as final releases.

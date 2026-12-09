@@ -27,6 +27,8 @@ TanStack Start and Vite prerender every published page, and [Nitro](https://nitr
 
 The redirects and cache headers are Nitro route rules in `scripts/hosting.ts`. They must agree with `legacyTarget()` in `src/lib/legacy.ts`, which the dev server and the client router use; `scripts/hosting.test.ts` checks that. `vercel.json` only pins the install to pnpm 12.
 
+`/releases.json` is the one route that runs on the server. `koi update` and the daily release notice read it to find the newest release without calling GitHub's API (framework ADR-0020). It asks GitHub for the release list and the CDN keeps the answer for five minutes; the logic is in `src/lib/releases.ts`. Set `GITHUB_TOKEN` in the Vercel project (a fine-grained token with no extra permissions is enough, since the repository is public): without it GitHub counts the requests against Vercel's shared addresses and can refuse them.
+
 ## Edit the site
 
 - Read `DESIGN.md` before changing anything visual. It lists the colour tokens, type, components, motion and how to draw docs diagrams.
