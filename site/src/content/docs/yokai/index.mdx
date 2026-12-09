@@ -5,53 +5,82 @@ order: 10
 kind: explanation
 ---
 
-<figure class="harvest-figure">
-<figcaption>Who does what in a phase</figcaption>
-<ol class="harvest-path">
-<li><strong>You prepare</strong><span>Review the checks Yokai will run and the model tier for each phase.</span></li>
-<li><strong>The agent works</strong><span>Yokai sends the phase to the agent, which plans it, edits the code and commits.</span></li>
-<li><strong>Yokai verifies</strong><span>It runs the checks itself and reads the board and Git. A failed check keeps the phase open.</span></li>
-</ol>
+Yokai is the `yokai` command, a Rust program that runs a prepared board without you. You review the checks once. After that, Yokai sends each phase to your coding agent, runs the checks itself, and stops only when it needs you.
+
+<figure class="diagram" aria-labelledby="dg-yokai-caption">
+<figcaption id="dg-yokai-caption">A run, from setup to the next phase</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-yokai-caption">
+<svg viewBox="0 0 560 192" width="560" height="192" role="img" aria-labelledby="dg-yokai-title dg-yokai-desc">
+<title id="dg-yokai-title">How a Yokai run moves</title>
+<desc id="dg-yokai-desc">You prepare the project once. Yokai runs a phase and checks the result on disk. If the checks pass, it runs the next phase. On a halt, or at the end of the board, it stops and you decide. When you launch again, the run continues.</desc>
+<defs><marker id="dg-yokai-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="48" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="72">You prepare</text>
+<path class="dg-line" d="M164 72H196" marker-end="url(#dg-yokai-head)"/>
+<rect class="dg-box is-solid" x="200" y="48" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="72">Yokai runs a phase</text>
+<path class="dg-line" d="M364 72H396" marker-end="url(#dg-yokai-head)"/>
+<rect class="dg-box" x="400" y="48" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="72">Checks on disk</text>
+<path class="dg-line" d="M480 44V24H280V44" marker-end="url(#dg-yokai-head)"/>
+<text class="dg-note" x="380" y="10">passed: next phase</text>
+<path class="dg-line" d="M480 100V132" marker-end="url(#dg-yokai-head)"/>
+<text class="dg-note is-end" x="468" y="116">halt or end of the board</text>
+<rect class="dg-box" x="400" y="136" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="160">You decide</text>
+<path class="dg-line" d="M396 160H280V100" marker-end="url(#dg-yokai-head)"/>
+<text class="dg-note" x="338" y="176">launch again</text>
+</svg>
+</div>
 </figure>
 
 <Clip name="yokai-setup" />
 
 ## When to use it
 
-Use Yokai when the plan is reviewed, the phases are on the board, and you want them to run on their own in a terminal, on a server or in CI. It suits overnight runs, long migrations and CI jobs.
+Use Yokai when the plan is reviewed, the phases are on the board, and you want them to run on their own: overnight, through a long migration, or in CI.
 
-It stops and shows why when it needs you: a gated phase, a halt, or the end of the board.
+| You want | Use |
+| --- | --- |
+| One phase, watched closely | `/junji next` in your agent |
+| Several phases, inside the chat | `/junji goal` |
+| The whole board, outside the chat | `yokai` |
 
-For a single phase you want to watch closely, `/junji next` in your agent is simpler, and `/junji goal` runs several in the chat. [Run on its own](/en/docs/koi/autonomous) compares the two.
-
-Yokai is a Rust program, the `yokai` command. It does not need the Junji skill installed, because it reads the files Junji wrote.
+[Run on its own](/en/docs/koi/autonomous) compares the last two. Yokai does not need the Junji skill installed, because it reads the files Junji wrote.
 
 ## What Yokai adds to Junji
 
-Junji alone uses one agent, and that same agent writes the code and runs the checks. Yokai separates those roles:
+With Junji alone, one agent writes the code and runs the checks. Yokai separates those roles.
 
 | Advantage | In practice |
 | --- | --- |
-| Several agents and models | Yokai talks to agents over ACP: Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity and others from the [registry](/en/docs/koi/agent-registry). Each phase and each role uses the pair you choose, so you spread cost and skill: a cheap model for mechanical phases, a strong one for the hard ones |
-| A judge after the coder | A second, read-only turn reviews every change. What it blocks goes back to the coder in the next iteration, before the commit |
-| Guides before, sensors after | The same guides go into every coder turn, before it acts. Afterwards the sensors decide whether the phase passed: they are reviewed scripts that Yokai runs itself, so the agent cannot report a pass it did not get |
+| Several agents and models | Yokai talks to agents over ACP: Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity, and others from the [registry](/en/docs/koi/agents#the-tested-agents). Each phase and each role can use a different pair, so a cheap model does the mechanical phases and a strong one does the hard ones |
+| A judge after the coder | A second, read-only turn reviews every change. What it blocks goes back to the coder before the commit |
+| Guides before, sensors after | The same guides go into every coder turn. Afterwards the sensors decide whether the phase passed. They are reviewed scripts that Yokai runs itself, so the agent cannot report a pass it did not get |
 | Recovery | Bookkeeping misses, such as a forgotten commit, are repaired on their own. For the rest, a turn diagnoses the cause before the run stops |
-| Limits | A ceiling on cost, tokens and iterations per run |
-| Outside the chat | It runs in a terminal, on a server or in CI, and can use a Linux sandbox built from a Dockerfile in your repository |
+| Limits | A ceiling on cost, tokens, and iterations |
+| Outside the chat | It runs in a terminal, on a server, or in CI, and can use a Linux sandbox built from a Dockerfile in your repository |
 
-[Agents and models](/en/docs/yokai/models) shows how to split the tiers. [How Yokai runs a phase](/en/docs/architecture/phases) explains the mechanism.
+[How a phase runs](/en/docs/architecture/phases) explains the mechanism behind this table.
 
-## Where to start
+## Read in this order
 
-Yokai runs a board that Junji already prepared with `begin`, `plan` and `refine`.
+Yokai runs a board that Junji already prepared with `begin`, `plan`, and `refine`. [Install](/en/docs/koi/install#3-run-koi-setup) adds Yokai next to the Junji skill.
 
-- [Install](/en/docs/koi/install#3-run-koi-setup) adds Yokai next to the Junji skill.
-- [Prepare a project](/en/docs/yokai/preparation) chooses the agent and model and reviews the checks and phase tiers.
-- [Run phases](/en/docs/yokai/run) starts a run, sets its limits and continues after a stop.
-- [Walkthrough: a new project](/en/docs/koi/greenfield) does all of this on a small app, from an empty repository.
-- [Run troubleshooting](/en/docs/yokai/troubleshooting) explains the messages that stop a run.
-- [Hand a task to another agent](/en/docs/yokai/turn) sends one prompt to another agent, outside any run.
-- [Let an agent handle the halts](/en/docs/yokai/steer) puts your coding agent in front of a headless run.
+| Stage | Page | What you get |
+| --- | --- | --- |
+| Prepare | [Prepare a project](/en/docs/yokai/preparation) | The setup wizard, step by step |
+| | [Agents and models](/en/docs/yokai/models) | A model for each tier |
+| | [Sensors](/en/docs/yokai/sensors) | The checks that decide each phase |
+| | [Sandboxes](/en/docs/yokai/sandbox) | An optional Linux VM for the agent and the checks |
+| Run | [Run phases](/en/docs/yokai/run) | Start, limit, stop, and continue a run |
+| | [Cockpit](/en/docs/yokai/tui) | What the cockpit shows, and every key |
+| | [Steer with an agent](/en/docs/yokai/steer) | Your agent in front of a headless run |
+| Look up | [Configure Yokai](/en/docs/yokai/configuration) | Every setting and its default |
+| | [Yokai commands](/en/docs/yokai/cli) | Every subcommand, flag, and halt code |
+| | [Run problems](/en/docs/yokai/troubleshooting) | The messages that stop a run |
+
+[A project from scratch](/en/guides/new-project) does all of this on a small app. [Hand a task to another agent](/en/guides/another-agent) is a separate tool: one prompt to another agent, outside any run.
 
 ## Cards to read next
 

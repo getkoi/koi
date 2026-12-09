@@ -16,6 +16,7 @@ import {
   languages,
   translatePath,
   type Language,
+  authorSite,
 } from "../lib/site";
 import { PageLink } from "./PageLink";
 import { Icon } from "./Icon";
@@ -113,7 +114,7 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
     p = paths[lang];
   const active = (url: string) =>
     path === url || path.startsWith(url + "/") ? ("page" as const) : undefined;
-  const items = ["docs", "stories", "pricing", "author"] as const;
+  const items = ["docs", "guides", "stories", "pricing"] as const;
   return (
     <>
       <a className="skip" href="#main">
@@ -134,10 +135,15 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
                 lang={lang}
                 page={key}
                 aria-current={active(p[key])}
+                // The router marks Documentation as current on a tutorial,
+                // because the address starts with /docs.
               >
                 {t[key]}
               </PageLink>
             ))}
+            <a href={authorSite} target="_blank" rel="noopener noreferrer">
+              {t.author} <Icon name="external" size={14} />
+            </a>
           </nav>
           <div className="nav-end">
             <SiteSearch lang={lang} />
@@ -175,11 +181,22 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
               drawer
               trigger={<Icon name="menu" />}
               items={[
-                ...(["guide", ...items] as const).map((key) => ({
+                ...items.map((key) => ({
                   key,
                   href: p[key],
                   content: t[key],
                 })),
+                {
+                  key: "author",
+                  href: authorSite,
+                  external: true,
+                  newTab: true,
+                  content: (
+                    <>
+                      {t.author} <Icon name="external" size={14} />
+                    </>
+                  ),
+                },
                 {
                   key: "repo",
                   href: repo,
@@ -205,7 +222,9 @@ export function Footer({ lang, path }: { lang: Language; path: string }) {
     <footer className="foot">
       <div className="wrap foot-inner">
         <Brand lang={lang} />
-        <a href={p.author}>Matheus P. Silva</a>
+        <a href={authorSite} target="_blank" rel="noopener noreferrer">
+          Matheus P. Silva
+        </a>
         <a href={p.stories}>{t.stories}</a>
         <a href={sponsors}>{lang === "pt" ? "Patrocinar" : "Sponsor"}</a>
         <a href="/llms.txt">llms.txt</a>

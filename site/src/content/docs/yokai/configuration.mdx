@@ -1,22 +1,56 @@
 ---
-title: Configure Yokai
-description: "Every Yokai setting: where it lives, what it defaults to, and which value wins when the project file, the effort file and a launch flag disagree."
-order: 50
+title: Configuration
+description: "Every Yokai setting: where it lives, what it defaults to, and which value wins when the project file, the run file and a launch flag disagree."
+order: 100
 kind: reference
 ---
 
 ## Where settings live
 
+<figure class="diagram" aria-labelledby="dg-layers-caption">
+<figcaption id="dg-layers-caption">Four layers, and the last one wins</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-layers-caption">
+<svg viewBox="0 0 560 104" width="560" height="104" role="img" aria-labelledby="dg-layers-title dg-layers-desc">
+<title id="dg-layers-title">The layers of Yokai settings</title>
+<desc id="dg-layers-desc">Settings come from four layers: the built-in defaults, the project file, the file for this work, and the launch flags. Each layer overrides the one before it.</desc>
+<defs><marker id="dg-layers-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<text class="dg-note" x="280" y="8">each layer overrides the one before</text>
+<rect class="dg-box" x="0" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="64" y="48">Defaults</text>
+<text class="dg-note" x="64" y="88">built in</text>
+<path class="dg-line" d="M130 48H141" marker-end="url(#dg-layers-head)"/>
+<rect class="dg-box" x="144" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="208" y="48">Project</text>
+<text class="dg-note" x="208" y="88">.koi/yokai.yml</text>
+<path class="dg-line" d="M274 48H285" marker-end="url(#dg-layers-head)"/>
+<rect class="dg-box" x="288" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="352" y="48">This work</text>
+<text class="dg-note" x="352" y="88">.koi/run/yokai.yml</text>
+<path class="dg-line" d="M418 48H429" marker-end="url(#dg-layers-head)"/>
+<rect class="dg-box is-solid" x="432" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="496" y="48">Flags</text>
+<text class="dg-note" x="496" y="88">one launch</text>
+</svg>
+</div>
+</figure>
+
 | Layer | File | Lifetime |
 | --- | --- | --- |
-| Built-in defaults | none | Always |
-| Project settings | `.koi/yokai.yml` | Kept between efforts |
-| Effort settings | `.koi/run/yokai.yml` | Deleted by `consolidate` |
-| Launch flags | the command line | One launch |
+| Built-in defaults | None | Always |
+| Project settings | `.koi/yokai.yml` | Kept from one piece of work to the next |
+| Settings for this work | `.koi/run/yokai.yml` | Deleted by `consolidate` |
+| Launch flags | The command line | One launch |
 
-Each layer overrides the one above it. Mappings merge field by field, including `roles`, `session_options`, `sandbox` and tier bands. Lists replace as a whole, so a candidate list keeps its order. `null` resets a value to its default; `[]` deliberately empties a list such as `build.guides`. An explicitly empty tier list is invalid.
+`yokai setup` writes these files for you and keeps the fields you did not edit. You can also edit them by hand.
 
-`yokai setup` writes these files for you and keeps fields you did not edit. You can also edit them by hand.
+When two layers set the same field, these rules decide the result:
+
+| Value | How it combines |
+| --- | --- |
+| A mapping, such as `roles`, `session_options`, `sandbox`, or the tier bands | Merged field by field |
+| A list, such as a tier's candidates | Replaced as a whole, so the list keeps its order |
+| `null` | Resets the value to its default |
+| `[]` | Empties a list such as `build.guides` on purpose. An empty tier list is invalid |
 
 ## Example
 
@@ -34,99 +68,89 @@ sandbox:
 ```
 
 ```yaml
-# .koi/run/yokai.yml  (this effort only)
+# .koi/run/yokai.yml  (this work only)
 build:
   max_iters: 3
 ```
 
-`yokai --once --max-iters 2` uses 2. The next plain `yokai` uses 3. After `consolidate` deletes the effort file, the next effort uses 5. Review stays on throughout, because `build.judge` is inherited from the project file.
+`yokai --once --max-iters 2` uses 2. The next plain `yokai` uses 3. After `consolidate` deletes the run file, the next piece of work uses 5. Review stays on throughout, because `build.judge` comes from the project file.
 
 ## Settings reference
 
 | Field | Values | Default |
 | --- | --- | --- |
-| `agent`, `model`, `effort` | Agent name; opaque model ID; opaque effort level | `claude`; the agent's defaults. Used to fill tier bands you leave out |
-| `model_mode` | `single` or `tiers` | Inferred from the bands. Remembers setup's first choice |
-| `tiers.low` … `tiers.ultra` | Ordered lists of candidates | Filled from `agent` / `model` |
+| `agent`, `model`, `effort` | Agent name, opaque model ID, opaque effort level | `claude` and the agent's defaults. They fill the tier bands you leave out |
+| `model_mode` | `single` or `tiers` | Inferred from the bands. It remembers setup's first choice |
+| `tiers.low` … `tiers.ultra` | Ordered lists of candidates | Filled from `agent` and `model` |
 | `tiers.retry_after_secs` | Seconds | `3600` |
-| `roles.<role>.tier` | `low`, `medium`, `high`, `ultra` for `plan`, `coder`, `judge`, `seal`, `triage`, `repair`, `fix` | Phase tier for the first four, `ultra` for the last three |
-| `session_options` | Map of ACP option name to value, for example `Mode: agent` | Empty |
+| `roles.<role>.tier` | `low`, `medium`, `high`, or `ultra`, for `plan`, `coder`, `judge`, `seal`, `triage`, `repair`, and `fix` | The phase tier for the first four, `ultra` for the last three |
+| `session_options` | A map of ACP option name to value, such as `Mode: agent` | Empty |
 | `agent_timeout_secs` | Seconds per agent turn | `1800` |
 | `sensor_timeout_secs` | Seconds per sensor script | `900` |
 | `token_savings` | `true`, `false` | `false` |
 | `recovery` | `true`, `false` | `true` |
-| `recovery_cycles` | Diagnose cycles per phase per launch; `unlimited` means no cap | `3` |
-| `build.max_iters` | Iterations per Build; `0` means none, `unlimited` means no cap | `3` |
+| `recovery_cycles` | Diagnose cycles per phase per launch. `unlimited` removes the cap | `3` |
+| `build.max_iters` | Iterations per Build. `0` means none, and `unlimited` removes the cap | `3` |
 | `build.judge` | `true`, `false` | `true` |
 | `build.guides` | File paths or short instructions for the coder | `[]` |
 | `sandbox.enabled` | `true`, `false` | `false` |
 | `sandbox.backend` | `docker`, `apple` | `docker` |
-| `sandbox.image`, `sandbox.name` | Image tag; sandbox name | Name defaults to `yokai-<repository folder>` |
+| `sandbox.image`, `sandbox.name` | Image tag, sandbox name | The name defaults to `yokai-<repository folder>` |
 | `sandbox.memory`, `sandbox.cpus` | Apple VM size | `8g`, `4` |
-| `gate_review` | Written by setup after you approve the checks | none |
+| `gate_review` | Written by setup after you approve the checks | None |
 
-A candidate has `agent` and optionally `model`, `effort` and `speed`. `speed` is an opaque session option, applied as `fast` for that turn. Unknown role names are errors.
+A candidate has `agent` and, optionally, `model`, `effort`, and `speed`. `speed` is an opaque session option, applied as `fast` for that turn. An unknown role name is an error.
 
-Launch-only choices never go in these files: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated`, `--theme`.
+These choices exist only as launch flags and never go in the files: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated`, and `--theme`.
 
-`permission` was removed. The agent always acts without asking for confirmation ([Security and privacy](/en/docs/koi/security)). An older file that still has `permission:` loads: Yokai prints a one-line warning, ignores the key and drops it the next time setup saves. You can delete it by hand.
+## Phase tiers
 
-## Phase assessments
-
-On a JSON board, the reviewed tier for each phase lives on its card in `BOARD.json`, not in YAML:
+The reviewed tier for each phase lives on its card in `BOARD.json`, not in these files:
 
 ```json
 "yokai": { "model-tier": "high", "reason": "Cross-module state migration with recovery invariants." }
 ```
 
-Older Markdown runs keep the same choice in the effort file:
+Older Markdown runs keep the same choice in the run file, under `phases.<id>.tier` and `phases.<id>.reason`. A board with JSON cards and YAML phase mappings at the same time is a conflict you must resolve.
 
-```yaml
-# .koi/run/yokai.yml
-phases:
-  P2:
-    tier: high
-    reason: Cross-module state migration with recovery invariants.
-```
-
-Approve these in setup's Phases step or with `/yokai assess`. A complete, saved choice is used as is; Yokai does not ask again or compare hashes. Headless startup stops if a phase has no tier or no reason. A board with JSON cards plus YAML phase mappings is a conflict you must resolve.
+[Model tiers](/en/docs/architecture/models#who-chooses-the-tier) explains who chooses the tier and when Yokai asks for it.
 
 ## Token savings
 
-`token_savings: true` (the Token savings choice on the last screen of `yokai setup`), or `yokai --token-savings` for one launch, keeps two agent sessions per phase instead of one per turn:
+`token_savings: true`, or `yokai --token-savings` for one launch, keeps two agent sessions per phase instead of one per turn.
 
-- one session for Plan, every coder turn and Seal, chosen by the coder role;
-- one session for every judge turn, chosen by the judge role.
+| Session | Turns that share it | Chosen by |
+| --- | --- | --- |
+| Coding | Plan, every coder turn, Seal, and the Fix and Repair turns of recovery | The coder role |
+| Review | Every judge turn, and the Diagnose turn of recovery | The judge role |
 
-Recovery reuses them too: Diagnose returns to the review session, Fix and Repair to the coding session. Separate plan, seal and recovery role tiers are ignored in this mode. Review always runs, even with `build.judge: false`, and every role is told not to delegate to subagents.
+The mode changes three other things:
 
-Two is the normal count, not a hard cap. If a session cannot be resumed or runs out of context, Yokai opens a replacement with the full context. The next phase starts new sessions. The mode avoids reloading context on every turn; it does not promise a particular saving.
+- **Review always runs,** even with `build.judge: false`.
+- **Separate tiers for plan, seal, and the recovery roles are ignored.**
+- **Every role is told not to delegate to subagents.**
 
-Without token savings, a phase with one rejected review opens six sessions: plan, code, review, correct, review again, seal. With it, those six turns share two. The [Sessions view](/en/docs/yokai/tui) shows which turns shared a session.
+Two is the normal count, not a hard cap. If a session cannot be resumed or runs out of context, Yokai opens a replacement with the full context. The next phase starts new sessions.
 
-## Run records
+The mode avoids reloading context on every turn, and it does not promise a particular saving. As an example, a phase with one rejected review opens six sessions without it: plan, code, review, correct, review again, seal. With token savings, those six turns share two. The [Sessions view](/en/docs/yokai/tui#views) shows which turns shared a session.
 
-Yokai creates these in `.koi/run/` and `consolidate` removes them:
+## Old files and keys
 
-| File | Holds |
+| You have | What to do |
 | --- | --- |
-| `ledger.jsonl` | One row per phase run, plus skip rows for candidates that could not open |
-| `sessions.jsonl` | One row per agent turn |
-| `session-reuse/` | Session handles and usage checkpoints for token savings |
-| `live-session.json` | The session in flight, so an interrupted turn can reattach |
-| `FEEDBACK.md` | Findings during Build; deleted before Seal when Build converges |
-| `RECOVERY.md`, `saves/` | Recovery index and episodes |
-
-## Old files
-
-- `.koi/run/config.yml` and `.koi/sandbox.yml` come from the Koi CLI. Run `yokai migrate`; see [Migrate from the Koi CLI](/en/docs/koi/cli).
-- `.koi/run/tengu.yml` is no longer read. `yokai doctor` warns about it. Move its keys under `build:` and delete it.
-- `build.judge_model` is deprecated. Use `roles.judge.tier`.
-- A leftover `swarm:` block or `phases.*.strategy` is ignored and dropped on the next save.
+| `.koi/run/config.yml` or `.koi/sandbox.yml`, from the Koi CLI | Run `yokai migrate`. See [Migrate from the Koi CLI](/en/guides/migrate-cli) |
+| `.koi/run/tengu.yml` | It is no longer read, and `yokai doctor` warns about it. Move its keys under `build:` and delete it |
+| `build.judge_model` | Deprecated. Use `roles.judge.tier` |
+| `permission:` | Removed. Yokai warns, ignores the key, and drops it the next time setup saves |
+| A `swarm:` block or `phases.*.strategy` | Ignored, and dropped on the next save |
 
 ## What can go wrong
 
-- A setting seems ignored. A lower layer overrides it. Check `.koi/run/yokai.yml` and the flags you passed.
-- `tiers.medium must list at least one candidate`. You wrote `medium: []`. Remove the key to inherit, or add a candidate.
-- Setup changed fields you did not touch. It should not; it preserves unedited fields. If it did, compare with Git and report it.
-- Gate review invalid after editing `sandbox`. Environment changes need a new smoke run of the existing sensors in setup.
+| What you see | What to do |
+| --- | --- |
+| A setting seems ignored | A later layer overrides it. Check `.koi/run/yokai.yml` and the flags you passed |
+| `tiers.medium must list at least one candidate` | You wrote `medium: []`. Remove the key to inherit, or add a candidate |
+| Setup changed fields you did not touch | It should keep them. Compare with Git and report it |
+| The gate review is invalid after you edit `sandbox` | An environment change needs a new test of the existing sensors in setup |
+
+[The repository is the memory](/en/docs/architecture/files) lists the records Yokai writes during a run.

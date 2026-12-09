@@ -1,6 +1,6 @@
-Uma ferramenta que devolve horas ao seu dia não diz o que fazer com elas. O Koi cuida das fases. O tempo que sobra é seu, e tempo livre é uma pergunta.
+Uma ferramenta que devolve horas ao seu dia não diz o que fazer com elas. O Koi cuida das fases, o tempo que sobra é seu, e tempo livre é uma pergunta.
 
-Vejo três respostas para ela. Chamo de caminhos. Nenhum é melhor que os outros, e ninguém precisa escolher um só para sempre.
+Vejo três respostas para ela, e chamo cada uma de caminho. Nenhum é melhor que os outros, e ninguém precisa escolher um só para sempre.
 
 ![Visto de cima, um riacho se divide em três braços entre pedras cobertas de musgo. Uma carpa nada por cada braço.](/blog/koi-paths/00-three-paths.webp)
 
@@ -10,11 +10,11 @@ Vejo três respostas para ela. Chamo de caminhos. Nenhum é melhor que os outros
 
 O primeiro caminho é o mais simples e o mais difícil de aceitar: não preencher o tempo.
 
-O plano está combinado. As fases estão rodando, e cada uma só fecha com os testes passando. Então você fecha o notebook.
+O plano está combinado e as fases estão rodando, cada uma fechando só quando os testes passam. Então você fecha o notebook.
 
-Busca as crianças na escola sem olhar o celular no semáforo. Almoça sem pressa. Volta a correr, a cozinhar, a ler um livro que não é técnico.
+Você busca as crianças na escola sem olhar o celular no semáforo e almoça sem pressa. Volta a correr, a cozinhar, a ler um livro que não é técnico.
 
-Quem segue este caminho entrega o mesmo que entregava antes. O que mudou é que o trabalho saiu das horas em que ninguém estava de fato trabalhando: as de vigiar, esperar e responder “pode seguir”. Essas horas voltam para o mundo real, para a família e para o lazer. É lá que elas valem mais.
+Quem segue este caminho entrega o mesmo que entregava antes. O que mudou é que o trabalho saiu das horas em que ninguém estava de fato trabalhando: as de vigiar, esperar e responder “pode seguir”. Essas horas voltam para o mundo real, para a família e para o lazer, porque é lá que elas valem mais.
 
 ## O caminho da produtividade
 
@@ -22,11 +22,11 @@ Quem segue este caminho entrega o mesmo que entregava antes. O que mudou é que 
 
 O segundo caminho troca o tempo por alcance.
 
-Vigiar um agente ocupa pouco as mãos e muito a cabeça. Quando você para de vigiar, sobra banda mental, e dá para usá-la. Uma migração roda em um repositório. Uma funcionalidade nova roda em outro. Você passa de um plano ao seguinte enquanto as fases andam sozinhas.
+Vigiar um agente ocupa pouco as mãos e muito a cabeça, então quando você para de vigiar sobra banda mental, e dá para usá-la. Uma migração roda em um repositório enquanto uma funcionalidade nova roda em outro, e você passa de um plano ao seguinte com as fases andando sozinhas.
 
 O trabalho muda de natureza. Você deixa de ser quem digita e passa a ser quem decide: o que vale construir, como provar que funciona e o que fazer quando uma fase para e pede você.
 
-Há um limite, e ele não está no número de agentes. Está em quantas decisões boas você consegue tomar em um dia. Quem respeita esse limite vira uma máquina produtiva. Quem ignora só ganha mais abas abertas.
+Há um limite, e ele não está no número de agentes: está em quantas decisões boas você consegue tomar em um dia. Quem respeita esse limite vira uma máquina produtiva. Quem ignora só ganha mais abas abertas.
 
 ## O caminho da diversificação
 
@@ -34,7 +34,7 @@ Há um limite, e ele não está no número de agentes. Está em quantas decisõe
 
 O terceiro caminho usa o tempo para o que nunca coube.
 
-Todo engenheiro tem uma lista. A ferramenta pessoal que resolveria um incômodo de anos. O side project que nunca passou do README. A ideia boa que não justificava um fim de semana inteiro.
+Todo engenheiro tem uma lista: a ferramenta pessoal que resolveria um incômodo de anos, o side project que nunca passou do README, a ideia boa que não justificava um fim de semana inteiro.
 
 Essas coisas não morriam por falta de vontade. Morriam porque começar custava mais do que a folga que você tinha.
 
@@ -42,6 +42,6 @@ Com as fases rodando sozinhas, esse custo cai. Você planeja no fim da tarde, de
 
 ## Qual é o seu
 
-Os caminhos se cruzam. Há semanas de prazo apertado em que só o segundo é possível. Há épocas da vida em que o primeiro é o certo. O terceiro costuma aparecer quando os outros dois estão em ordem.
+Os caminhos se cruzam. Há semanas de prazo apertado em que só o segundo é possível, e há épocas da vida em que o primeiro é o certo. O terceiro costuma aparecer quando os outros dois estão em ordem.
 
-Os três começam no mesmo ponto: você parou de vigiar. Daí em diante a escolha é sua, e essa o agente não faz por você.
+Os três começam no mesmo ponto, que é o momento em que você parou de vigiar. Daí em diante a escolha é sua, e essa o agente não faz por você.

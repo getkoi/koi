@@ -4,7 +4,12 @@
 // Every redirect here must agree with legacyTarget(), which the dev server
 // and the client router use; scripts/hosting.test.ts checks that.
 import { readdirSync } from "node:fs";
-import { mergedTopics, movedPages, sandboxSections } from "../src/lib/legacy";
+import {
+  mergedTopics,
+  movedPages,
+  sandboxSections,
+  topicUrl,
+} from "../src/lib/legacy";
 
 export const mediaCache =
   "public, max-age=86400, stale-while-revalidate=604800";
@@ -38,12 +43,14 @@ export function redirects(): [string, string][] {
       add(`/read/${lang}/yokai/sandbox/${old}.md`, `/read/${lang}/yokai/sandbox.md`);
   }
   for (const [old, now] of mergedTopics) {
-    add(`/docs/${old}`, `/docs/${now}`);
-    add(`/en/docs/${old}`, `/en/docs/${now}`);
+    add(`/docs/${old}`, topicUrl("", now));
+    add(`/en/docs/${old}`, topicUrl("/en", now));
     for (const lang of languages)
       add(`/read/${lang}/${old}.md`, `/read/${lang}/${now}.md`);
     const [project, ...rest] = old.split("/");
-    add(`/${project}/docs${rest.length ? "/" + rest.join("/") : ""}`, `/en/docs/${now}`);
+    // Only the three old project sites had a /<project>/docs address.
+    if ((projects as readonly string[]).includes(project))
+      add(`/${project}/docs${rest.length ? "/" + rest.join("/") : ""}`, topicUrl("/en", now));
   }
   for (const [old, now] of movedPages) add(old, now);
   add("/blog", "/en/stories");

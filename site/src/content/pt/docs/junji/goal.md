@@ -18,7 +18,7 @@ Opções:
 - `--allow-gated` autoriza todas as fases com aprovação deste goal, respeitando as diretrizes permanentes.
 - `--review` alterna: esgota as fases, roda `/junji review`, esgota as fases de correção que ele acrescenta e revisa de novo. Para na aprovação, em uma parada ou depois de três rodadas de revisão.
 
-Ao contrário do Yokai, o `goal` não tem juiz separado, recuperação nem teto de custo, e o agente precisa ficar aberto enquanto ele roda. Cada filho roda o `next` normal. Para rodar em um terminal, num servidor ou no CI, veja [Rodar sozinho](/docs/koi/autonomous).
+Ao contrário do Yokai, o `goal` não tem juiz separado, recuperação nem teto de custo, e o agente precisa ficar aberto enquanto ele roda. Cada filho roda o `next` normal. Para rodar em um terminal, num servidor ou no CI, veja [Execução autônoma](/docs/koi/autonomous).
 
 ## Exemplo
 

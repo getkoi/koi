@@ -1,62 +1,25 @@
 ---
-title: "How Yokai runs a phase"
-description: "Yokai runs every phase in three acts: Plan, Build and Seal. Then it checks four facts on disk before it moves on. This page follows one phase from the board to the commit."
-order: 40
+title: "How a phase runs"
+description: "Yokai runs every phase in three acts: Plan, Build, and Seal. Build loops over a coder, the sensors, and a judge. Then four facts on disk decide whether the phase is done."
+order: 30
 kind: explanation
 ---
 
-## The parts of a run
+Yokai's supervisor is a loop: it picks the next phase, runs it, checks the result, and decides whether to continue, halt, or finish. It knows nothing about what the code should look like. That knowledge lives in the agent and in the files under `.koi/run/`.
 
-Yokai's supervisor is a loop. It picks the next phase, runs it, checks the result and decides whether to continue, halt or finish. It knows nothing about what the code should look like. That knowledge lives in the agent and in the files under `.koi/run/`.
+The supervisor never edits product code. It sends prompts to the agent, one turn at a time, through [Tori](/en/docs/architecture/tori). By default every turn gets a fresh session, so the agent starts from what is on disk. [Token savings](/en/docs/yokai/configuration#token-savings) reuses two sessions per phase instead.
 
-Take one phase from the Daylist walkthrough: P2, "Persist tasks in localStorage". When you run `yokai --once`, the supervisor reads `.koi/run/BOARD.json`, finds P2 as the first `todo` card, reads its reviewed model tier, and picks an agent and model for each turn from your settings.
-
-The supervisor never edits product code. It sends a prompt to the agent, one turn at a time, through Tori. Tori speaks the Agent Client Protocol (ACP). Yokai tells Tori which program to start: the agent's ACP binary on your `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent acp`, `opencode acp`), else the version you installed from the ACP registry with `koi agents install`. Tori never downloads anything. Messages travel over the agent process's standard input and output. See [Agent registry](/en/docs/koi/agent-registry).
-
-<figure class="diagram" aria-labelledby="dg-shared-ground-caption">
-<figcaption id="dg-shared-ground-caption">The repository is shared ground</figcaption>
-<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-shared-ground-caption">
-<svg viewBox="0 0 560 240" width="560" height="240" role="img" aria-labelledby="dg-shared-ground-title dg-shared-ground-desc">
-<title id="dg-shared-ground-title">Yokai and the coding agent meet in the repository</title>
-<desc id="dg-shared-ground-desc">The Yokai supervisor talks to Tori, and Tori talks to the coding agent over ACP. The agent edits code and commits to the repository. The supervisor reads files, Git history and test results from the same repository.</desc>
-<defs><marker id="dg-shared-ground-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
-<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
-<text class="dg-label" x="80" y="48">Yokai supervisor</text>
-<rect class="dg-box" x="200" y="24" width="160" height="48" rx="4"/>
-<text class="dg-label" x="280" y="48">Tori · ACP</text>
-<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
-<text class="dg-label" x="480" y="48">Coding agent</text>
-<path class="dg-line" d="M164 48h32" marker-start="url(#dg-shared-ground-head)" marker-end="url(#dg-shared-ground-head)"/>
-<path class="dg-line" d="M364 48h32" marker-start="url(#dg-shared-ground-head)" marker-end="url(#dg-shared-ground-head)"/>
-<path class="dg-line" d="M80 160V80" marker-end="url(#dg-shared-ground-head)"/>
-<text class="dg-note is-start" x="96" y="120">reads files, Git, tests</text>
-<path class="dg-line" d="M480 80v80" marker-end="url(#dg-shared-ground-head)"/>
-<text class="dg-note is-end" x="464" y="120">edits code, commits</text>
-<rect class="dg-box is-solid" x="0" y="168" width="560" height="48" rx="4"/>
-<text class="dg-label is-reverse" x="280" y="192">Repository: code, .koi/run/, Git history</text>
-</svg>
-</div>
-</figure>
-
-## One turn over ACP
-
-A turn is one prompt and the agent's work until it stops. Each turn follows the same exchange:
-
-1. `initialize`: Tori checks that the agent speaks ACP version 1. Tori offers the agent no extra capability, such as file or terminal access.
-2. `session/new`: Tori opens a session in the repository directory. An interrupted turn can reattach with `session/resume` or `session/load`.
-3. `session/prompt`: Tori sends the turn prompt. While the agent works, `session/update` messages stream its text, thoughts, tool calls and file edits back to the cockpit.
-
-When the agent asks permission to use a tool, Tori answers `session/request_permission` itself: it approves everything for roles that write (plan, coder, seal, repair, fix) and only reads, searches and fetches for read-only roles (the judge, diagnosis, setup jobs). There is no setting for this; the safety net is the gate and Git, not prompts. See [Security and privacy](/en/docs/koi/security). Cost and token counts come from the agent; if it does not report usage, the cockpit shows a dash. [Tori, the connector](/en/docs/architecture/tori) follows a turn step by step and lists what Tori supports of the protocol.
-
-By default every turn gets a fresh session, so the agent starts from what is on disk. [Token savings](/en/docs/yokai/configuration#token-savings) reuses two sessions per phase instead.
+This page follows one phase from the Daylist guide: P2, "Persist tasks in localStorage".
 
 ## Plan, Build, Seal
 
-A phase is divided into three acts. The supervisor writes the card's status before each act, so a relaunch knows where to resume.
+The supervisor writes the card's status before each act, so a relaunch knows where to resume.
 
-1. Plan (`planning`). One agent turn writes `.koi/run/phases/phase-02-<slug>.md`: goal, an "Explicitly out" list, and a numbered approach. Then the agent stops without touching code. If a phase file for P2 already exists, Yokai skips this act.
-2. Build (`building`). A loop of coder turns, sensor runs and judge turns until the change converges or the iteration budget runs out. [The Build loop](/en/docs/architecture/build-loop) explains it.
-3. Seal (`sealing`). One agent turn records the verified outcome on the card, marks it `done`, updates `NOTES.md` and the phase file's Outcome, sets `nextAction`, and makes one conventional commit with everything the phase produced.
+| Act | Card status | What happens |
+| --- | --- | --- |
+| Plan | `planning` | One agent turn writes `.koi/run/phases/phase-02-<slug>.md`: the goal, an "Explicitly out" list, and a numbered approach. It touches no code. If the phase file already exists, Yokai skips this act |
+| Build | `building` | A loop of coder turns, sensor runs, and judge turns, until the change converges or the iteration budget runs out |
+| Seal | `sealing` | One agent turn records the verified outcome on the card, marks it `done`, updates `NOTES.md` and the phase file's Outcome, sets `nextAction`, and makes one conventional commit |
 
 <figure class="diagram" aria-labelledby="dg-acts-caption">
 <figcaption id="dg-acts-caption">A phase ends at the contract check</figcaption>
@@ -90,55 +53,145 @@ A phase is divided into three acts. The supervisor writes the card's status befo
 </div>
 </figure>
 
+## Inside Build
+
+Build's input is the phase plan. Its output is a verdict: `converged` or `not-converged`. Build never commits, never marks the card, and never says "done". Every Build runs one coder and one judge.
+
+One iteration has three steps:
+
+1. **Coder turn.** The agent reads the phase plan, the guides, and `.koi/run/FEEDBACK.md`, then edits the working tree. It must not commit.
+2. **Sensors.** Yokai runs every script in `.koi/sensors/` in filename order. The first non-zero exit stops the run and names the sensor.
+3. **Judge turn**, only if every sensor passed. A read-only turn compares `git diff` with the phase plan and returns findings as JSON. Each finding is `blocking` or `nit`.
+
+If a sensor failed or the judge reported a blocking finding, Yokai appends the details to `FEEDBACK.md` and starts the next iteration. If the sensors are green and nothing blocks, Build returns `converged`.
+
+<figure class="diagram" aria-labelledby="dg-build-caption">
+<figcaption id="dg-build-caption">Sensors decide, the judge can only veto</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-build-caption">
+<svg viewBox="0 0 560 232" width="560" height="232" role="img" aria-labelledby="dg-build-title dg-build-desc">
+<title id="dg-build-title">One Build iteration and its two exits</title>
+<desc id="dg-build-desc">The coder turn edits the tree, then the sensors run. If any sensor is red, the failure goes to FEEDBACK.md. If all sensors are green, the judge turn reviews the diff. A blocking finding also goes to FEEDBACK.md. With no blocking finding, Build has converged. FEEDBACK.md feeds the next coder turn.</desc>
+<defs><marker id="dg-build-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="40" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="64">Coder turn</text>
+<path class="dg-line" d="M164 64H196" marker-end="url(#dg-build-head)"/>
+<rect class="dg-box" x="200" y="40" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="64">Sensors</text>
+<path class="dg-line" d="M364 64H396" marker-end="url(#dg-build-head)"/>
+<text class="dg-note" x="380" y="24">all green</text>
+<rect class="dg-box" x="400" y="40" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="64">Judge turn</text>
+<path class="dg-line" d="M248 92V164" marker-end="url(#dg-build-head)"/>
+<text class="dg-note is-end" x="232" y="128">any red</text>
+<path class="dg-line" d="M440 92V120H312V164" marker-end="url(#dg-build-head)"/>
+<text class="dg-note" x="376" y="108">blocking finding</text>
+<path class="dg-line" d="M520 92V164" marker-end="url(#dg-build-head)"/>
+<text class="dg-note is-end" x="504" y="140">no blocking</text>
+<rect class="dg-box" x="200" y="168" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="192">FEEDBACK.md</text>
+<rect class="dg-box is-solid" x="400" y="168" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="480" y="192">Converged</text>
+<path class="dg-line" d="M196 192H80V92" marker-end="url(#dg-build-head)"/>
+<text class="dg-note is-start" x="96" y="152">next iteration</text>
+</svg>
+</div>
+</figure>
+
+### Who can say yes
+
+Only the sensors can let Build converge. The judge can block, but it never runs while a sensor is red.
+
+| Signal | Can let Build converge | Can block it |
+| --- | --- | --- |
+| A sensor script | Yes, together with the others | Yes |
+| A blocking judge finding | Never | Yes |
+| A judge nit | Never | No, it is only recorded |
+
+If Yokai cannot parse the judge's output, it shows the output but does not treat it as a veto.
+
+The judge is not `/junji review`. The judge looks at one iteration's diff against one phase plan. `review` reads a whole branch and adds fix phases to the board.
+
+### What steers the coder
+
+- **Guides** come before it acts. They are file paths or short instructions under `build.guides` in `.koi/yokai.yml`, such as `docs/style.md`.
+- **Skills** are `SKILL.md` files that `CONTEXT.md › Skills` assigns to a role. The coder follows the `coder` row, and the judge uses the `judge` row as its review rubric.
+- **`FEEDBACK.md`** comes after a failure. It is append-only, Yokai is its only writer, and the coder must address every unresolved item first.
+
+### The budget
+
+`build.max_iters` caps the iterations per Build. The default is 3, `unlimited` removes the cap, and `yokai --max-iters 3` overrides it for one launch.
+
+```yaml
+# .koi/yokai.yml
+build:
+  max_iters: 5
+  judge: true
+  guides: [docs/style.md]
+roles:
+  judge:
+    tier: high   # review with a stronger model than the phase tier
+```
+
+`build.judge: false` skips the judge turn, although token savings mode turns review back on. When the budget runs out, Build returns `not-converged` and leaves `FEEDBACK.md` in place for [recovery](/en/docs/architecture/recovery).
+
 ## The contract
 
 The agent's message at the end of Seal does not count. After Seal the supervisor checks four facts, in this order:
 
-1. The card advanced: P2's status is `done`.
-2. A new commit exists: `HEAD` moved since the phase started.
-3. The gate is green: every script in `.koi/sensors/` exits 0. If Seal left the product files exactly as Build verified them, Yokai reuses the green Build result instead of running the sensors again.
-4. The tree is clean: nothing the phase touched is left uncommitted. Files that the gate run itself rewrote do not count.
+1. **The card advanced.** P2's status is `done`.
+2. **A new commit exists.** `HEAD` moved since the phase started.
+3. **The gate is green.** Every script in `.koi/sensors/` exits 0. If Seal left the product files exactly as Build verified them, Yokai reuses the green Build result.
+4. **The tree is clean.** Nothing the phase touched is left uncommitted.
 
-If all four hold, the phase is done and the supervisor moves on. If the card did not advance, the supervisor retries the phase once in a fresh run; a second miss in a row is a stall. Any other miss goes to [recovery](/en/docs/architecture/recovery), or halts the run when recovery is off.
+If all four hold, the supervisor moves on. If the card did not advance, it retries the phase once, and a second miss in a row is a stall. Any other miss goes to recovery, or halts the run when recovery is off.
 
-Seal's `done` is provisional. If the gate is red after Seal, the supervisor reopens the card as `todo` and restores `nextAction` to `/junji next`, so a relaunch runs the phase again instead of skipping it. Seal's commit stays in history. [Verification on disk](/en/docs/architecture/verification) covers the gate in detail.
+Seal's `done` is provisional. If the gate is red after Seal, the supervisor reopens the card as `todo` and restores `nextAction`, so a relaunch runs the phase again instead of skipping it. [Verification on disk](/en/docs/architecture/verification) covers the gate in detail.
 
 ## Keeping credentials out of the commit
 
-koi does not filter secrets. Instead, the prompts remind the agents at four points of every phase to keep credentials out of the commit. Each layer looks only at this phase's changes, never the whole repository or its history, and only for credentials: tokens, keys, passwords. When the `gitleaks` command is on `PATH`, the agents that run commands use it in redact mode, so the value never appears in its output; otherwise they read the diff themselves.
+koi does not filter secrets. Instead, the prompts remind the agents at four points of every phase. Each layer looks only at this phase's changes and only for credentials: tokens, keys, passwords. When `gitleaks` is on `PATH`, the agents use it in redact mode, so the value never appears in its output.
 
-1. The coder names a secret by its variable, never its value, and checks its own changes before ending each turn: tracked changes against `HEAD` plus the new files it created. Fix and Repair turns follow the same rule.
-2. The judge treats a credential on a line the diff adds, or in a new file, as a blocking finding. It reports the file, line and kind of secret, never the value, so Build runs again.
-3. Seal checks only the staged changes, before it marks anything `done`. A file that should not be versioned, such as `.env` or a key file, is left out of the commit and added to `.gitignore`, and the commit goes ahead. A value pasted into the code holds the commit: Seal commits nothing, leaves the card in `sealing` and writes the finding (rule, file, line) to `FEEDBACK.md`.
-4. Recovery never commits over that finding. Repair leaves it in place, and Diagnose grants another Build, steered to remove the value.
+| Layer | What it does |
+| --- | --- |
+| Coder, Fix, and Repair | Name a secret by its variable, never its value, and check their own changes before each turn ends |
+| Judge | Treats a credential on an added line, or in a new file, as a blocking finding. It reports the file, the line, and the kind of secret, never the value |
+| Seal | Checks the staged changes before it marks anything `done`. A file such as `.env` is left out of the commit and added to `.gitignore`. A value pasted into the code holds the commit: the card stays in `sealing` and the finding goes to `FEEDBACK.md` |
+| Recovery | Never commits over that finding. Diagnose grants another Build, steered to remove the value |
 
-When Seal holds a commit, the card did not advance, so the contract counts it as a miss. The supervisor retries Seal once, which holds again, and then recovery's Diagnose reads `FEEDBACK.md` and sends the phase back to Build. The granted Build removes the value, and the next Seal commits. All of this is automatic: the run stops only if recovery's limits are reached (`--max-cost`, `--max-tokens`, an abort or `--guarded`) or recovery is off.
+When Seal holds a commit, the card did not advance, so the contract counts a miss. The supervisor retries Seal once, then recovery sends the phase back to Build, and the next Seal commits. The run stops only if recovery reaches its limits or is off.
 
-This is influence on an agent, not a guarantee. [Security and privacy](/en/docs/koi/security#the-secrets-check-honestly) says what still needs a deterministic scanner.
+This is influence on an agent, not a guarantee. [Security and privacy](/en/docs/koi/security#the-secrets-check) says what still needs a deterministic scanner.
 
-## Example: what P2 leaves behind
+## Example: P2 from start to commit
 
-After a clean run of P2:
+1. **Plan.** The agent writes `phase-02-persistence.md`.
+2. **Build, iteration 1.** The coder adds `saveTasks` and `loadTasks`. The sensor `30-test.sh` fails, because the test for malformed stored JSON throws. Yokai appends the output to `FEEDBACK.md`.
+3. **Build, iteration 2.** The coder wraps the parse in a try/catch and falls back to an empty list. All four sensors pass. The judge returns one nit, which does not block, so Build converges.
+4. **Seal.** Yokai deletes `FEEDBACK.md`, and the agent marks the card and commits.
 
-- `git log -1` shows a commit like `feat(storage): persist tasks and recover from invalid data`.
-- P2's card has `"status": "done"` and a one-line outcome. `nextAction` is still `/junji next` because P3 is `todo`.
-- `.koi/run/phases/phase-02-persistence.md` has an Outcome section.
-- `.koi/run/ledger.jsonl` has a new row. It looks like this, with the hashes shortened and some fields left out:
+After the contract passes, the repository has:
+
+- A commit such as `feat(storage): persist tasks and recover from invalid data`.
+- P2's card with `"status": "done"` and a one-line outcome. `nextAction` is still `/junji next`, because P3 is `todo`.
+- An Outcome section in the phase file.
+- A new row in `.koi/run/ledger.jsonl`, shown here with shortened hashes and some fields left out:
 
 ```json
 {"phase":"P2","agent":"claude","model":"sonnet","tokens":131526,"cost_usd":0.41,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"07fe780…","head_after":"7e534a0…"}
 ```
 
-- `.koi/run/FEEDBACK.md` is gone. Yokai deletes it before Seal when Build converges, so it is never committed.
-
 ## If the run stops
 
-Open the same checkout and run `yokai`. The supervisor reads the card's status. If P2 was `building`, it resumes Build; if `sealing`, it resumes Seal. An interrupted turn can reattach to its agent session through `.koi/run/live-session.json`.
+Open the same checkout and run `yokai`. The supervisor reads the card's status: if P2 was `building`, it resumes Build, and if it was `sealing`, it resumes Seal. An interrupted turn can reattach to its agent session through `.koi/run/live-session.json`.
 
 ## What can go wrong
 
-- `phase P2 marked done but produced no commit`. The agent marked the card but did not commit. With recovery on, Repair commits the work if the gate is green.
-- `gate red after phase P2 (sensor 30-test, ...)`. Seal changed product code or a test is flaky. The card is back to `todo`; fix the cause and relaunch.
-- `phase P2 left uncommitted changes`. A build output or dependency folder ended up in the tree. Repair adds it to `.gitignore` when it is plainly regenerable.
-- `phase P2 made no progress in 2 runs` after Seal wrote `## Seal: possible secret` to `FEEDBACK.md`. Seal held the commit over a credential; recovery sends the phase back to Build. See [Run troubleshooting](/en/docs/yokai/troubleshooting).
-- `phase P2 made no progress in 2 runs`. The phase is a stall. Recovery's Diagnose turn reads the failure; if it cannot fix it, use `/junji refine` to split the phase.
+| Message or symptom | What it means |
+| --- | --- |
+| `phase P2 marked done but produced no commit` | The agent marked the card but did not commit. With recovery on, Repair commits the work if the gate is green |
+| `gate red after phase P2 (sensor 30-test, ...)` | Seal changed product code, or a test is flaky. The card is back to `todo`. Fix the cause and relaunch |
+| `phase P2 left uncommitted changes` | A build output or dependency folder ended up in the tree. Repair adds it to `.gitignore` when it is plainly regenerable |
+| `phase P2 made no progress in 2 runs` | The phase stalled. If `FEEDBACK.md` has `## Seal: possible secret`, Seal held the commit over a credential and recovery sends the phase back to Build. Otherwise Diagnose reads the failure, and if it cannot fix it, split the phase with `/junji refine` |
+| The judge never runs | That is expected while any sensor is red. Fix what the sensors report first |
+| Iterations repeat the same failure | Read `FEEDBACK.md`. The plan may be missing a fact, such as a fixture the test needs |
+| The judge keeps blocking on taste | Put the rule in a skill or a guide, so the coder follows it from the first iteration |

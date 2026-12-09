@@ -1,15 +1,13 @@
 ---
 title: Prepare a project
 description: "yokai setup opens one wizard: choose an agent and model, check the environment, review the sensor scripts and the phase tiers, then start the run or save and exit."
-order: 15
+order: 20
 kind: how-to
 ---
 
-## When you need it
+Yokai will not run a phase until a person has reviewed what it is about to do. That review happens in `yokai setup`. You open it once per project, and again when the checks, the environment, or the phase list change.
 
-Yokai will not run a phase until a human has reviewed what it is about to do. Setup is where that happens. You open it once per project, and again when the checks, the environment or the phase list change.
-
-Three ways open the same wizard:
+## Open setup
 
 ```bash
 yokai setup         # always opens the wizard
@@ -17,29 +15,78 @@ yokai setup --once  # same, and Start run runs at most one phase
 yokai               # opens it only if something needs attention; otherwise runs
 ```
 
-In the cockpit, Setup (`p`) opens it while the run is stopped. During a phase it waits for the phase to finish.
+In the cockpit, `p` opens setup while the run is stopped. During a phase, it waits for the phase to finish.
 
-Setup needs an interactive terminal on the host and a Git repository. In a new repository with no Junji plan yet, it can save your agent and model choices, then shows the Junji commands to run next. Checks, phase tiers and execution wait until the plan exists.
+Setup needs an interactive terminal on the host and a Git repository. In a repository with no Junji plan yet, it saves your agent and model choices and shows the Junji commands to run next. Checks, phase tiers, and execution wait until the plan exists.
 
 ## The steps
 
-Setup shows only the steps your project needs. With one model on the host there are three: Configuration, Checks, Review and start. Environment appears when you use a sandbox. Phases appears when your tiers use different models.
+Setup shows only the steps your project needs. With one model on the host there are three.
 
-A vertical timeline on the left shows each step and its state. Click a step, or press its number, to revisit it. Looking at a step does not restart its work. No agent turn starts unless you ask for one.
+<figure class="diagram" aria-labelledby="dg-setup-caption">
+<figcaption id="dg-setup-caption">The setup steps</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-setup-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-setup-title dg-setup-desc">
+<title id="dg-setup-title">The steps of yokai setup</title>
+<desc id="dg-setup-desc">Setup goes through Configuration, Environment, Checks, Phases, and Review and start. Environment appears only with a sandbox. Phases appears only when the tiers use different models.</desc>
+<defs><marker id="dg-setup-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">Configuration</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-setup-head)"/>
+<rect class="dg-box" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="48">Environment</text>
+<text class="dg-note" x="280" y="88">sandbox only</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-setup-head)"/>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">Checks</text>
+<path class="dg-line" d="M480 76V116" marker-end="url(#dg-setup-head)"/>
+<rect class="dg-box" x="400" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="144">Phases</text>
+<text class="dg-note is-end" x="552" y="184">tiers with different models</text>
+<path class="dg-line" d="M396 144H364" marker-end="url(#dg-setup-head)"/>
+<rect class="dg-box is-solid" x="200" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="144">Review and start</text>
+</svg>
+</div>
+</figure>
 
-- Configuration. First choose One model (one agent and model for everything) or Use tiers (a choice per band: Low, Medium, High, Ultra). Then pick the agent (`a`), model (`m`) and environment (`e`). The model menu is searched live from the agent over ACP, without sending a prompt. It also offers the agent's default, a custom ID, and F5 to retry. Details, then More settings, holds limits and fallback candidates.
-- Environment (sandbox only). Yokai checks the sandbox. If a sandbox needs an image, it proposes `.koi/Dockerfile.sandbox`. Approve and build saves the file, builds the image and replaces the named sandbox. Nothing builds without that approval.
-- Checks. Existing sensors open for review. With none yet, you choose. Continue without checks runs with no sensors: only the judge reviews each phase, nothing runs your tests, and the choice is saved in `.koi/yokai.yml`. Propose with the agent has them drafted from your verification bar, CI and package scripts (one read-only agent turn); you can type instructions for it first, or press Enter to skip them. Or write the scripts in `.koi/sensors` yourself and choose Reload. Select each row to see the script, the command it wraps, what it covers and what it needs. Approve and test runs temporary copies in the selected environment and saves the whole gate only if every check passes. Request changes asks for a new proposal.
-- Phases (different models per tier only). Each unfinished phase needs a tier and a reason. Use defaults fills Medium where a tier is missing, with no agent turn. Propose with the agent asks for a tier and a reason per phase. Select a row to read it; edit in Details. Approve and continue saves new or edited choices on the board cards. Choices you approved before need no second approval.
-- Review and start. Readiness checks run. The summary links back to each step. Token savings shows its current state here: select it to turn it on or off before you start (it is saved in `.koi/yokai.yml`). Choose Start run, Back, or Save and exit. Every visit to setup ends here, even one that bare `yokai` opened.
+| Step | Appears | What you do |
+| --- | --- | --- |
+| Configuration | Always | Choose One model (one agent and model for everything) or Use tiers (a choice per band). Then pick the agent (`a`), the model (`m`), and the environment (`e`). Details, then More settings, holds the limits and the fallback candidates |
+| Environment | With a sandbox | Yokai checks the sandbox and proposes `.koi/Dockerfile.sandbox` if an image is needed. Approve and build saves the file, builds the image, and replaces the named sandbox. Nothing builds without that approval |
+| Checks | Always | Review the sensor scripts. See [The Checks step](#the-checks-step) |
+| Phases | When tiers use different models | Give each unfinished phase a tier and a reason. Use defaults fills Medium with no agent turn, and Propose with the agent asks for both. Approve and continue saves them on the board cards |
+| Review and start | Always | Readiness checks run, and the summary links back to each step. Turn Token savings on or off here. Then choose Start run, Back, or Save and exit |
 
-## Moving around
+The model menu comes live from the agent over ACP, without sending a prompt. It also offers the agent's default, a custom ID, and F5 to retry.
 
-Up and down move between fields and buttons. Left and right change simple choices. Enter opens a picker or presses a button. Tab, the mouse and the letter shortcuts also work. Escape closes Details, leaves a tier editor, cancels running work, or exits from an idle screen. Cancelling while an agent is writing a proposal first asks it to stop (`session/cancel`, up to 11 seconds); press `c` again to stop it at once. A login error or a refusal is not retried: the message says what to fix.
+A timeline on the left shows each step and its state. Click a step, or press its number, to return to it. Looking at a step does not restart its work, and no agent turn starts unless you ask for one. Approved steps survive if you exit, and unapproved drafts belong to the current visit.
 
-Long jobs show an animated Kitsune, the elapsed time and what is running. `YOKAI_REDUCED_MOTION=1` keeps the Kitsune still. Raw output is under Details.
+### The Checks step
 
-Approved steps survive if you exit. Unapproved drafts belong to the current visit.
+Existing sensors open for review. With none yet, you choose how to get them:
+
+| Choice | What happens |
+| --- | --- |
+| Propose with the agent | One read-only agent turn drafts the scripts from your verification bar, CI, and package scripts. You can type instructions first, or press Enter to skip them |
+| Write them yourself | Put the scripts in `.koi/sensors/` and choose Reload |
+| Continue without checks | The run has no sensors: only the judge reviews each phase, and nothing runs your tests. The choice is saved in `.koi/yokai.yml` |
+
+Select a row to see the script, the command it wraps, what it covers, and what it needs. Approve and test runs temporary copies in the selected environment and saves the gate only if every check passes. Request changes asks for a new proposal. [Sensors](/en/docs/yokai/sensors) has the rules a script must follow.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| Up, Down | Move between fields and buttons |
+| Left, Right | Change a simple choice |
+| Enter | Open a picker or press a button |
+| Escape | Close Details, leave a tier editor, cancel running work, or exit from an idle screen |
+| `c`, during a proposal | Ask the agent to stop, for up to 11 seconds. Press `c` again to stop it at once |
+
+Tab, the mouse, and the letter shortcuts also work. A login error or a refusal is not retried: the message says what to fix.
+
+Long jobs show an animated Kitsune, the elapsed time, and what is running, with the raw output under Details. `YOKAI_REDUCED_MOTION=1` keeps the Kitsune still.
 
 ## Prepare from chat instead
 
@@ -51,14 +98,14 @@ The optional `/yokai` helper skill does the same reviews from your agent. `koi s
 | `/yokai assess` | The [model tier and reason](/en/docs/architecture/models) for each unfinished phase |
 | `/yokai sandbox` | The [image and its prerequisites](/en/docs/yokai/sandbox) |
 
-The helper and the wizard write the same records, so an approval in one counts in the other. `yokai guidance sensors`, `assess` or `sandbox` prints the helper's rules in a terminal.
-
-The same skill has one operation outside preparation: `/yokai turn` hands one prompt to another agent. It needs no prepared project; see [Hand a task to another agent](/en/docs/yokai/turn).
+The helper and the wizard write the same records, so an approval in one counts in the other. `yokai guidance sensors`, `assess`, or `sandbox` prints the helper's rules in a terminal.
 
 ## What can go wrong
 
-- A required check does not exist, for example the project has no test command. Setup reports a gap and will not save a complete gate. Add the real check as separate work, often a bootstrap phase run with `/junji next`, and come back.
-- A check fails during smoke. If the script is wrong (a typo, the wrong directory, a missing tool), fix it and test again. If the product is genuinely failing, the check stays as it is. You can record the review, but readiness stays red and no phase can complete.
-- The model picker is empty. The agent is not signed in. Sign in, then press F5.
-- A proposal fails. Yokai retries once, read-only, then shows the error and what to do.
-- Approving setup does not approve gated phases. Use `--allow-gated` at launch for that.
+| What you see | What to do |
+| --- | --- |
+| A required check does not exist, for example the project has no test command | Setup reports a gap and does not save a complete gate. Add the real check as separate work, often a bootstrap phase run with `/junji next`, and come back |
+| A check fails during the test | If the script is wrong (a typo, the wrong directory, a missing tool), fix it and test again. If the product really fails, the check stays as it is: you can record the review, but no phase can complete until it passes |
+| The model picker is empty | The agent is not signed in. Sign in, then press F5 |
+| A proposal fails | Yokai retries once, read-only, then shows the error and what to do |
+| A gated phase still halts after setup | Approving setup does not approve gated phases. Use `--allow-gated` at launch |

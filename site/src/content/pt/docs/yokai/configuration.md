@@ -1,19 +1,53 @@
-# Configurar o Yokai
+# Configuração
 
-Todas as configurações do Yokai: onde ficam, qual é o padrão e qual valor vence quando o arquivo do projeto, o arquivo do trabalho e uma flag discordam.
+Cada configuração do Yokai: onde fica, qual é o padrão e qual valor vence quando o arquivo do projeto, o arquivo do trabalho e uma flag discordam.
 
 ## Onde ficam as configurações
 
+<figure class="diagram" aria-labelledby="dg-layers-caption">
+<figcaption id="dg-layers-caption">Quatro camadas, e a última vence</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-layers-caption">
+<svg viewBox="0 0 560 104" width="560" height="104" role="img" aria-labelledby="dg-layers-title dg-layers-desc">
+<title id="dg-layers-title">As camadas das configurações do Yokai</title>
+<desc id="dg-layers-desc">As configurações vêm de quatro camadas: os padrões internos, o arquivo do projeto, o arquivo deste trabalho e as flags. Cada camada vence a anterior.</desc>
+<defs><marker id="dg-layers-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<text class="dg-note" x="280" y="8">cada camada vence a anterior</text>
+<rect class="dg-box" x="0" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="64" y="48">Padrões</text>
+<text class="dg-note" x="64" y="88">internos</text>
+<path class="dg-line" d="M130 48H141" marker-end="url(#dg-layers-head)"/>
+<rect class="dg-box" x="144" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="208" y="48">Projeto</text>
+<text class="dg-note" x="208" y="88">.koi/yokai.yml</text>
+<path class="dg-line" d="M274 48H285" marker-end="url(#dg-layers-head)"/>
+<rect class="dg-box" x="288" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label" x="352" y="48">Este trabalho</text>
+<text class="dg-note" x="352" y="88">.koi/run/yokai.yml</text>
+<path class="dg-line" d="M418 48H429" marker-end="url(#dg-layers-head)"/>
+<rect class="dg-box is-solid" x="432" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="496" y="48">Flags</text>
+<text class="dg-note" x="496" y="88">uma execução</text>
+</svg>
+</div>
+</figure>
+
 | Camada | Arquivo | Duração |
 | --- | --- | --- |
-| Padrões internos | nenhum | Sempre |
+| Padrões internos | Nenhum | Sempre |
 | Configurações do projeto | `.koi/yokai.yml` | Mantidas entre um trabalho e outro |
 | Configurações do trabalho | `.koi/run/yokai.yml` | Apagadas pelo `consolidate` |
-| Flags | a linha de comando | Uma execução |
-
-Cada camada substitui a anterior. Mapas são mesclados campo a campo, inclusive `roles`, `session_options`, `sandbox` e as faixas de tier. Listas são substituídas inteiras, então uma lista de candidatos mantém a ordem. `null` volta um valor ao padrão. `[]` esvazia de propósito uma lista como `build.guides`. Uma lista de tier vazia de forma explícita é inválida.
+| Flags | A linha de comando | Uma execução |
 
 O `yokai setup` grava esses arquivos para você e mantém os campos que você não editou. Você também pode editá-los manualmente.
+
+Quando duas camadas definem o mesmo campo, estas regras decidem o resultado:
+
+| Valor | Como combina |
+| --- | --- |
+| Um mapa, como `roles`, `session_options`, `sandbox` ou as faixas de tier | Mesclado campo a campo |
+| Uma lista, como os candidatos de um tier | Substituída inteira, então a lista mantém a ordem |
+| `null` | Volta o valor ao padrão |
+| `[]` | Esvazia de propósito uma lista como `build.guides`. Uma lista de tier vazia é inválida |
 
 ## Exemplo
 
@@ -36,13 +70,13 @@ build:
   max_iters: 3
 ```
 
-`yokai --once --max-iters 2` usa 2. O próximo `yokai` sem flags usa 3. Depois que o `consolidate` apaga o arquivo do trabalho, o próximo trabalho usa 5. A revisão fica ligada o tempo todo, porque `build.judge` vem do arquivo do projeto.
+`yokai --once --max-iters 2` usa 2. O próximo `yokai` sem flags usa 3. Depois que o `consolidate` apaga o arquivo do trabalho, o trabalho seguinte usa 5. A revisão fica ligada o tempo todo, porque `build.judge` vem do arquivo do projeto.
 
 ## Referência das configurações
 
 | Campo | Valores | Padrão |
 | --- | --- | --- |
-| `agent`, `model`, `effort` | Nome do agente; ID de modelo opaco; nível de esforço opaco | `claude`; os padrões do agente. Usados para preencher as faixas de tier que você deixar de fora |
+| `agent`, `model`, `effort` | Nome do agente. ID de modelo opaco. Nível de esforço opaco | `claude`. Os padrões do agente. Usados para preencher as faixas de tier que você deixar de fora |
 | `model_mode` | `single` ou `tiers` | Deduzido das faixas. Lembra a primeira escolha feita no setup |
 | `tiers.low` … `tiers.ultra` | Listas ordenadas de candidatos | Preenchidas a partir de `agent` / `model` |
 | `tiers.retry_after_secs` | Segundos | `3600` |
@@ -52,78 +86,68 @@ build:
 | `sensor_timeout_secs` | Segundos por script de sensor | `900` |
 | `token_savings` | `true`, `false` | `false` |
 | `recovery` | `true`, `false` | `true` |
-| `recovery_cycles` | Ciclos de Diagnose por fase em cada execução; `unlimited` quer dizer sem limite | `3` |
-| `build.max_iters` | Iterações por Build; `0` quer dizer nenhuma, `unlimited` quer dizer sem limite | `3` |
+| `recovery_cycles` | Ciclos de Diagnose por fase em cada execução. `unlimited` quer dizer sem limite | `3` |
+| `build.max_iters` | Iterações por Build. `0` quer dizer nenhuma, `unlimited` quer dizer sem limite | `3` |
 | `build.judge` | `true`, `false` | `true` |
 | `build.guides` | Caminhos de arquivo ou instruções curtas para o coder | `[]` |
 | `sandbox.enabled` | `true`, `false` | `false` |
 | `sandbox.backend` | `docker`, `apple` | `docker` |
-| `sandbox.image`, `sandbox.name` | Tag da imagem; nome da sandbox | O nome padrão é `yokai-<pasta do repositório>` |
+| `sandbox.image`, `sandbox.name` | Tag da imagem. Nome da sandbox | O nome padrão é `yokai-<pasta do repositório>` |
 | `sandbox.memory`, `sandbox.cpus` | Tamanho da VM Apple | `8g`, `4` |
 | `gate_review` | Gravado pelo setup depois que você aprova as verificações | nenhum |
 
-Um candidato tem `agent` e, se quiser, `model`, `effort` e `speed`. `speed` é uma opção de sessão opaca, aplicada como `fast` naquele turno. Nomes de papel desconhecidos geram erro.
+Um candidato tem `agent` e, se você quiser, `model`, `effort` e `speed`. `speed` é uma opção de sessão opaca, aplicada como `fast` naquele turno. Um nome de papel desconhecido gera erro.
 
-Escolhas que valem só para uma execução nunca entram nesses arquivos: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated`, `--theme`.
+Estas escolhas só existem como flags e nunca entram nos arquivos: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated` e `--theme`.
 
-A chave `permission` foi removida. O agente sempre age sem pedir confirmação ([Segurança e privacidade](/docs/koi/security)). Um arquivo antigo que ainda tem `permission:` carrega: o Yokai mostra um aviso de uma linha, ignora a chave e a remove na próxima vez que o setup salvar. Você também pode apagá-la à mão.
+## Tiers das fases
 
-## Avaliações das fases
-
-Em um quadro JSON, o tier revisado de cada fase fica no cartão dela em `BOARD.json`, não no YAML:
+O tier revisado de cada fase fica no cartão dela, no `BOARD.json`, e não nestes arquivos:
 
 ```json
-"yokai": { "model-tier": "high", "reason": "Migração de estado entre módulos com invariantes de recuperação." }
+"yokai": { "model-tier": "high", "reason": "Cross-module state migration with recovery invariants." }
 ```
 
-Execuções antigas em Markdown guardam a mesma escolha no arquivo do trabalho:
+Execuções antigas em Markdown guardam a mesma escolha no arquivo do trabalho, em `phases.<id>.tier` e `phases.<id>.reason`. Um quadro com cartões JSON e mapeamentos de fase em YAML ao mesmo tempo é um conflito que você precisa resolver.
 
-```yaml
-# .koi/run/yokai.yml
-phases:
-  P2:
-    tier: high
-    reason: Migração de estado entre módulos com invariantes de recuperação.
-```
-
-Aprove essas escolhas na etapa Phases do setup ou com `/yokai assess`. Uma escolha completa e salva é usada como está. O Yokai não pergunta de novo nem compara hashes. O modo headless para se uma fase não tem tier ou motivo. Um quadro com cartões JSON e também mapeamentos de fase em YAML é um conflito que você precisa resolver.
+[Tiers de modelo](/docs/architecture/models#quem-escolhe-o-tier) explica quem escolhe o tier e quando o Yokai pede um.
 
 ## Economia de tokens
 
-`token_savings: true` (a escolha Token savings na última tela do `yokai setup`), ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno:
+`token_savings: true`, ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno.
 
-- uma sessão para o Plan, todos os turnos do coder e o Seal, escolhida pelo papel do coder;
-- uma sessão para todos os turnos do juiz, escolhida pelo papel do juiz.
+| Sessão | Turnos que a dividem | Escolhida por |
+| --- | --- | --- |
+| Código | O Plan, todos os turnos do coder, o Seal e os turnos de Fix e Repair da recuperação | O papel do coder |
+| Revisão | Todos os turnos do juiz e o turno de Diagnose da recuperação | O papel do juiz |
 
-A recuperação também as reaproveita: o Diagnose volta à sessão de revisão, o Fix e o Repair à sessão de código. Neste modo, os tiers separados dos papéis de plan, seal e recuperação são ignorados. A revisão sempre roda, mesmo com `build.judge: false`, e todos os papéis são instruídos a não delegar a subagentes.
+O modo muda outras três coisas:
 
-Duas é a contagem normal, não um limite rígido. Se uma sessão não pode ser retomada ou fica sem contexto, o Yokai abre uma substituta com o contexto completo. A fase seguinte começa sessões novas. O modo evita recarregar o contexto a cada turno. Ele não promete uma economia específica.
+- **A revisão sempre roda,** mesmo com `build.judge: false`.
+- **Os tiers separados de plan, seal e dos papéis de recuperação são ignorados.**
+- **Todos os papéis são instruídos a não delegar a subagentes.**
 
-Sem a economia de tokens, uma fase com uma revisão rejeitada abre seis sessões: planejar, codificar, revisar, corrigir, revisar de novo, selar. Com ela, esses seis turnos dividem duas. A [vista Sessions](/docs/yokai/tui) mostra quais turnos dividiram uma sessão.
+Duas é a contagem normal, e não um limite rígido. Se uma sessão não pode ser retomada ou fica sem contexto, o Yokai abre uma substituta com o contexto completo. A fase seguinte começa sessões novas.
 
-## Registros da execução
+O modo evita recarregar o contexto a cada turno, e não promete uma economia específica. Como exemplo, sem ele uma fase com uma revisão rejeitada abre seis sessões: planejar, codificar, revisar, corrigir, revisar de novo, fechar. Com a economia de tokens, esses seis turnos dividem duas. A [vista Sessions](/docs/yokai/tui#vistas) mostra quais turnos dividiram uma sessão.
 
-O Yokai cria estes arquivos em `.koi/run/`, e o `consolidate` os remove:
+## Arquivos e chaves antigos
 
-| Arquivo | Guarda |
+| Você tem | O que fazer |
 | --- | --- |
-| `ledger.jsonl` | Uma linha por execução de fase, mais linhas de skip para candidatos que não conseguiram abrir |
-| `sessions.jsonl` | Uma linha por turno de agente |
-| `session-reuse/` | Identificadores de sessão e marcos de uso para a economia de tokens |
-| `live-session.json` | A sessão em andamento, para um turno interrompido poder se religar |
-| `FEEDBACK.md` | Achados durante o Build; apagado antes do Seal quando o Build converge |
-| `RECOVERY.md`, `saves/` | Índice e episódios de recuperação |
-
-## Arquivos antigos
-
-- `.koi/run/config.yml` e `.koi/sandbox.yml` vêm da CLI do Koi. Rode `yokai migrate`. Veja [Migrar da CLI do Koi](/docs/koi/cli).
-- `.koi/run/tengu.yml` não é mais lido. O `yokai doctor` avisa sobre ele. Mova as chaves para `build:` e apague o arquivo.
-- `build.judge_model` está obsoleto. Use `roles.judge.tier`.
-- Um bloco `swarm:` ou `phases.*.strategy` que tenha sobrado é ignorado e removido no próximo salvamento.
+| `.koi/run/config.yml` ou `.koi/sandbox.yml`, da CLI do Koi | Rode `yokai migrate`. Veja [Migrar da CLI do Koi](/guias/migrate-cli) |
+| `.koi/run/tengu.yml` | Ele não é mais lido, e o `yokai doctor` avisa sobre ele. Mova as chaves para `build:` e apague o arquivo |
+| `build.judge_model` | Obsoleto. Use `roles.judge.tier` |
+| `permission:` | Removida. O Yokai avisa, ignora a chave e a tira na próxima vez que o setup salvar |
+| Um bloco `swarm:` ou `phases.*.strategy` | Ignorado, e removido no próximo salvamento |
 
 ## O que pode dar errado
 
-- Uma configuração parece ignorada. Uma camada abaixo a substitui. Confira `.koi/run/yokai.yml` e as flags que você passou.
-- `tiers.medium must list at least one candidate`. Você escreveu `medium: []`. Remova a chave para herdar, ou acrescente um candidato.
-- O setup mudou campos que você não tocou. Isso não deveria acontecer, porque ele preserva os campos não editados. Se aconteceu, compare com o Git e reporte.
-- Revisão do gate inválida depois de editar `sandbox`. Mudanças de ambiente pedem um novo teste de fumaça dos sensores existentes no setup.
+| O que você vê | O que fazer |
+| --- | --- |
+| Uma configuração parece ignorada | Uma camada posterior a substitui. Confira o `.koi/run/yokai.yml` e as flags que você passou |
+| `tiers.medium must list at least one candidate` | Você escreveu `medium: []`. Remova a chave para herdar, ou acrescente um candidato |
+| O setup mudou campos que você não tocou | Ele deveria mantê-los. Compare com o Git e reporte |
+| A revisão do gate fica inválida depois de editar `sandbox` | Uma mudança de ambiente pede um novo teste dos sensores existentes no setup |
+
+[A memória fica no repositório](/docs/architecture/files) lista os registros que o Yokai grava durante uma execução.

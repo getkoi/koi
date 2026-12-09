@@ -7,6 +7,8 @@ export const translated = {
   "/$locale": { pt: "/", en: "/en" },
   "/$locale/docs": { pt: "/docs", en: "/en/docs" },
   "/$locale/docs/$": { pt: "/docs/$", en: "/en/docs/$" },
+  "/$locale/guides": { pt: "/guias", en: "/en/guides" },
+  "/$locale/guides/$": { pt: "/guias/$", en: "/en/guides/$" },
   "/$locale/stories": { pt: "/historias", en: "/en/stories" },
   "/$locale/stories/harvest-engineering": {
     pt: "/historias/engenharia-em-ciclos",
@@ -20,29 +22,40 @@ export const translated = {
     pt: "/historias/guias-e-sensores",
     en: "/en/stories/guides-and-sensors",
   },
-  "/$locale/author": { pt: "/autor", en: "/en/author" },
+  "/$locale/stories/not-a-hammer": {
+    pt: "/historias/nem-tudo-e-prego",
+    en: "/en/stories/not-a-hammer",
+  },
   "/$locale/recipes": { pt: "/receitas", en: "/en/recipes" },
+  "/$locale/recipes/sandbox": {
+    pt: "/receitas/sandbox",
+    en: "/en/recipes/sandbox",
+  },
   "/$locale/pricing": { pt: "/preco", en: "/en/pricing" },
 } as const satisfies Record<Routes, Record<Language, string>>;
 export type Page =
   | "home"
   | "docs"
+  | "guides"
   | "stories"
   | "article"
   | "ways"
   | "sensors"
-  | "author"
+  | "hammer"
   | "recipes"
+  | "sandboxRecipes"
   | "pricing";
 export const sections = {
   home: "/$locale",
   docs: "/$locale/docs",
+  guides: "/$locale/guides",
   stories: "/$locale/stories",
   article: "/$locale/stories/harvest-engineering",
   ways: "/$locale/stories/koi-paths",
   sensors: "/$locale/stories/guides-and-sensors",
-  author: "/$locale/author",
+  hammer: "/$locale/stories/not-a-hammer",
   recipes: "/$locale/recipes",
+  sandboxRecipes: "/$locale/recipes/sandbox",
   pricing: "/$locale/pricing",
 } as const satisfies Record<Page, Routes>;
 function localized(lang: Language) {
@@ -53,12 +66,20 @@ function localized(lang: Language) {
     ]),
   ) as Record<Page, string>;
 }
-// Getting started is a handbook topic: the first run, under Koi.
+// Getting started is the first guide.
 const firstRun = (lang: Language) => ({
   ...localized(lang),
-  guide: translated["/$locale/docs"][lang] + "/koi/quickstart",
+  guide: translated["/$locale/guides"][lang] + "/first-run",
 });
 export const paths = { pt: firstRun("pt"), en: firstRun("en") };
+// Topics under guides/ are served from the Guides tab; the rest from the
+// documentation.
+export const isGuide = (id: string) => id.startsWith("guides/");
+export function topicPath(lang: Language, id: string) {
+  return isGuide(id)
+    ? paths[lang].guides + id.slice("guides".length)
+    : paths[lang].docs + "/" + id;
+}
 export function languageOf(path: string): Language {
   return /^\/en(\/|$)/.test(path) ? "en" : "pt";
 }

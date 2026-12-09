@@ -1,26 +1,26 @@
 ---
 title: Sandboxes
 description: "Run the agent and your checks in a Linux VM built from a Dockerfile in your repository. Step by step for Docker Sandboxes and Apple Container."
-order: 45
+order: 50
 kind: how-to
 ---
 
-The image holds your agent and your test tools. The sandbox is the named VM Yokai creates from that image and reuses across runs. Both are defined by files in your repository, so anyone can build the same environment. [Sandbox mode](/en/docs/architecture/sandbox) explains how the pieces connect.
+A sandbox is optional. It runs the agent and your checks in a Linux VM, so every run uses the same tools and the agent's commands stay inside the VM. [Sandbox mode](/en/docs/architecture/sandbox) explains how the pieces connect, and this page is the setup.
+
+Two words to keep apart: the image holds your agent and your test tools, and the sandbox is the named VM that Yokai creates from that image and reuses across runs.
 
 ## Prepare the image
 
-Choose a backend:
+1. **Choose a backend.**
 
-- Docker Sandboxes: Docker Desktop running and the `sbx` CLI installed. Run `sbx login` once.
-- Apple Container: macOS 26 on Apple silicon. Start the service with `container system start`.
+   | Backend | What you need |
+   | --- | --- |
+   | Docker Sandboxes | Docker Desktop running and the `sbx` CLI installed. Run `sbx login` once |
+   | Apple Container | macOS 26 on Apple silicon. Start the service with `container system start` |
 
-Open setup at the repository root:
-
-```bash
-yokai setup
-```
-
-In Configuration, set Environment (`e`) to the backend and give the image a tag (`i`). In the Environment step, Yokai proposes `.koi/Dockerfile.sandbox` if it is missing. Read it. It must install each agent you configured and every tool your [sensors](/en/docs/yokai/sensors) call. Then choose Approve and build: Yokai saves the file, builds the image and replaces the named sandbox.
+2. **Open setup** at the repository root with `yokai setup`. In Configuration, set Environment (`e`) to the backend and give the image a tag (`i`).
+3. **Read the Dockerfile.** In the Environment step, Yokai proposes `.koi/Dockerfile.sandbox` if it is missing. It must install each agent you configured and every tool your [sensors](/en/docs/yokai/sensors) call.
+4. **Choose Approve and build.** Yokai saves the file, builds the image, and replaces the named sandbox.
 
 The image's final user must be able to write where the launcher copies `yokai`. Docker templates use the `agent` user and `/home/agent/.local/bin`. Apple images normally stay `root` and use `/usr/local/bin`.
 
@@ -37,24 +37,41 @@ sandbox:
   # cpus: 4               Apple only; default 4
 ```
 
-The [sandbox recipes](/en/recipes#sandboxes) have example Dockerfiles.
+## Ready-made recipes
 
-## Linux binaries
+The [sandbox recipes](/en/recipes/sandbox) hold the `yokai.yml` and the Dockerfile for 12 combinations of stack, backend, and agent. This one is Node on Docker Sandboxes with Claude Code. It starts from the Docker template, installs Node and the agent, and ends on the `agent` user:
 
-The launcher copies a Linux `yokai` of the same version as your host binary into the VM. You do not need to fetch it. It looks in this order:
+```dockerfile
+# .koi/Dockerfile.sandbox
+FROM docker/sandbox-templates:shell-docker
 
-1. `YOKAI_LINUX_BINARY`, an explicit path. It wins over everything else. Use it for dev builds or an offline mirror.
-2. A cached copy for this version: `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>-v<version>`.
-3. A download of `yokai-<arch>-unknown-linux-musl.tar.xz` from `https://github.com/getkoi/koi/releases/download/v<version>/`. The launcher checks it against the published `.sha256`, refuses a mismatch, and caches it under the name above.
-4. An older local build at `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>`, used only when the download fails.
+USER root
+RUN apt-get update -qq \
+ && apt-get install -y -qq curl ca-certificates git nodejs npm \
+ && rm -rf /var/lib/apt/lists/*
 
-`<arch>` is the host's: `aarch64` on Apple silicon, `x86_64` on Intel. The first sandbox launch of a release therefore needs network access to GitHub. `yokai doctor` shows which copy the next launch will use, without touching the network.
+RUN npm install -g @anthropic-ai/claude-code && command -v claude
 
-If nothing works, for example an unreleased dev build with no network, build the file once from a koi clone with `scripts/build-linux-artifacts.sh`, or point `YOKAI_LINUX_BINARY` at a Linux `yokai`. `yokai --host` runs without the sandbox.
+USER agent
+WORKDIR /home/agent
+```
+
+| Your project | Recipe |
+| --- | --- |
+| Node, Docker Sandboxes, Claude Code | [Node sandbox · docker · claude](/en/recipes/sandbox#sandbox-node-docker-claude) |
+| Rust, Apple Container, OpenCode | [Rust sandbox · apple · opencode](/en/recipes/sandbox#sandbox-rust-apple-opencode) |
 
 ## Start the sandbox
 
-To build the image by hand instead of through setup:
+Run one phase:
+
+```bash
+yokai setup --once
+```
+
+Review the sensors in this environment and choose Start run. Yokai creates or reuses the named sandbox and starts the supervisor inside it. Your changes land in your own checkout, because the repository is mounted at the same path.
+
+To build the image by hand instead of through setup, use the same tag as `sandbox.image`:
 
 ```bash
 # Docker Sandboxes
@@ -64,26 +81,28 @@ docker build -f .koi/Dockerfile.sandbox -t daylist-sandbox .
 container build -f .koi/Dockerfile.sandbox -t daylist-sandbox .
 ```
 
-Use the same tag as `sandbox.image`. Then run one phase:
-
-```bash
-yokai setup --once
-```
-
-Review the sensors in this environment and choose Start run. Yokai creates or reuses the named sandbox, copies the Linux binary in, runs `.koi/sandbox-setup.sh` once if it exists, and starts the supervisor inside. The repository is mounted read-write at the same path as on the host, so changes land in your checkout. The VM has network access.
-
 ## Sign the agent in
 
-- Docker Sandboxes can pass host credentials through `sbx secret` or its proxy.
-- Apple Container needs a login inside the VM. For OpenCode: `container exec -it yokai-daylist opencode`, then `/connect`. Recreating the VM loses that login.
+| Backend | How the agent gets its login |
+| --- | --- |
+| Docker Sandboxes | Host credentials pass through `sbx secret` or its proxy |
+| Apple Container | Sign in inside the VM. For OpenCode: `container exec -it yokai-daylist opencode`, then `/connect`. Recreating the VM loses that login |
 
-`yokai doctor --probe` checks the configured agents. Its live login check runs on the host, so a passing host check does not prove the VM is signed in.
+`yokai doctor --probe` checks the configured agents, but its live login check runs on the host. A passing check does not prove the VM is signed in.
 
 ## Update the sandbox
 
-Recreate the sandbox after changing the image, the agent, the test tools or the Apple VM size. Rebuilding a tag does not change a VM that already exists. Setup's Approve and build does the replacement. By hand: `sbx rm yokai-daylist` for Docker, `container stop yokai-daylist` and `container rm yokai-daylist` for Apple. Then launch again, sign in again if needed, and rerun the sensor smoke review.
+Rebuilding a tag does not change a VM that already exists. Recreate the sandbox after you change the image, the agent, the test tools, or the Apple VM size.
 
-Use `.koi/sandbox-setup.sh` for one-time setup the image cannot do. The launcher records that it ran under `/home/agent/.local/share/koi/` (Docker) or `/var/lib/koi/` (Apple). Keep agents and test tools in the Dockerfile.
+| How | Command |
+| --- | --- |
+| Through setup | Approve and build |
+| Docker, by hand | `sbx rm yokai-daylist` |
+| Apple, by hand | `container stop yokai-daylist`, then `container rm yokai-daylist` |
+
+Then launch again, sign in again if needed, and repeat the sensor test in setup.
+
+Use `.koi/sandbox-setup.sh` only for one-time setup the image cannot do. The launcher records that it ran under `/home/agent/.local/share/koi/` (Docker) or `/var/lib/koi/` (Apple). Agents and test tools belong in the Dockerfile.
 
 ## Run on the host
 
@@ -93,7 +112,20 @@ For one launch on your own machine:
 yokai --host --once
 ```
 
-The next launch uses the sandbox again. Set `sandbox.enabled: false` to make the host the default. Either way, the sensors need a smoke review in the environment they run in.
+The next launch uses the sandbox again. Set `sandbox.enabled: false` to make the host the default. Either way, the sensors need a test in the environment they run in.
+
+## Linux binaries
+
+The launcher copies a Linux `yokai` of the same version as your host binary into the VM, so you do not fetch it yourself. It looks in this order:
+
+1. **`YOKAI_LINUX_BINARY`**, an explicit path. It wins over everything else. Use it for dev builds or an offline mirror.
+2. **A cached copy for this version**, at `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>-v<version>`.
+3. **A download** of `yokai-<arch>-unknown-linux-musl.tar.xz` from `https://github.com/getkoi/koi/releases/download/v<version>/`. The launcher checks it against the published `.sha256`, refuses a mismatch, and caches it under the name above.
+4. **An older local build** at `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>`, used only when the download fails.
+
+`<arch>` is the host's: `aarch64` on Apple silicon, `x86_64` on Intel. The first sandbox launch of a release therefore needs network access to GitHub. `yokai doctor` shows which copy the next launch will use, without touching the network.
+
+If nothing works, for example with an unreleased dev build and no network, build the file once from a koi clone with `scripts/build-linux-artifacts.sh`, or point `YOKAI_LINUX_BINARY` at a Linux `yokai`.
 
 ## What can go wrong
 
@@ -101,10 +133,8 @@ The next launch uses the sandbox again. Set `sandbox.enabled: false` to make the
 | --- | --- |
 | `failed to connect to the docker API` | Start Docker Desktop |
 | `sbx` or `container` not found | Install the backend's CLI, or use `--host` |
-| Agent not found inside the VM | Install it in the Dockerfile, rebuild, recreate |
-| `chmod … /usr/local/bin/yokai: Operation not permitted` (Apple) | End the Dockerfile as `root`, rebuild, recreate |
-| `no release asset at …` or `could not download …` | Check the network, or set `YOKAI_LINUX_BINARY`; see [Linux binaries](#linux-binaries) |
+| Agent not found inside the VM | Install it in the Dockerfile, rebuild, and recreate the sandbox |
 | Tools unchanged after editing the Dockerfile | Recreate the sandbox |
-| Out of memory on Apple | Raise `memory` and `cpus`, then recreate; limits are fixed at creation |
+| `no release asset at …` or `could not download …` | Check the network, or set `YOKAI_LINUX_BINARY` |
 
-More in [Run troubleshooting](/en/docs/yokai/troubleshooting#sandbox).
+[Run problems](/en/docs/yokai/troubleshooting#sandbox) has the full list.

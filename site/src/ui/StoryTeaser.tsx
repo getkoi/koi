@@ -1,4 +1,5 @@
 import {
+  hammerTitle,
   paths,
   sensorsTitle,
   storyTitle,
@@ -30,6 +31,15 @@ const teasers = {
     summary: {
       pt: "O que é um sensor, o que ele entrega e como o Yokai roda os seus, para o agente não relatar um sucesso que não teve.",
       en: "What a sensor is, what it gives you, and how Yokai runs yours, so the agent cannot report a pass it did not get.",
+    },
+  },
+  hammer: {
+    image: "/blog/not-a-hammer/00-toolbox.webp",
+    title: hammerTitle,
+    eyebrow: { pt: "Ensaio", en: "Essay" },
+    summary: {
+      pt: "O Koi é mais uma ferramenta na sua caixa. Um espadachim do século XVII explica por que isso é bom.",
+      en: "Koi is one more tool in your box. A seventeenth-century swordsman explains why that is good.",
     },
   },
   ways: {

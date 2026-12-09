@@ -1,14 +1,33 @@
-# Deixar um agente cuidar das paradas
+# Conduzir com um agente
 
-Peça ao seu agente de código para rodar o yokai por você com o /yokai steer. Ele inicia a execução, espera, corrige o que pode e pergunta quando a decisão é sua.
+Peça ao seu agente de código para rodar o yokai por você com /yokai steer. Ele inicia a execução, espera, corrige o que pode e pergunta quando a decisão é sua.
 
-## Quando você precisa
+Uma execução headless para quando precisa de uma pessoa, e ninguém é avisado. Com o `/yokai steer`, o seu agente de código acompanha a execução no seu lugar: ele inicia a execução, espera, corrige o que pode quando ela para e pergunta a você sobre o resto.
 
-Uma execução headless para quando precisa de uma pessoa, e ninguém é avisado. Com o `/yokai steer`, seu agente de código acompanha a execução no seu lugar. Ele inicia a execução e espera. Quando ela para, ele corrige o que pode e pergunta sobre o resto.
+Esse agente é o **agente steer**. Ele fala com você pelas ferramentas que já tem, como chat, tickets ou e-mail, e o Koi não acrescenta nenhuma. O Yokai continua executando e conferindo cada fase. O agente steer só trabalha entre uma execução e a seguinte.
 
-Esse agente é o **agente steer**. Ele fala com você pelas ferramentas que já tem, como chat, tickets ou e-mail. O Koi não acrescenta nenhuma.
-
-O Yokai continua executando e conferindo cada fase. O agente steer só trabalha entre uma execução e a seguinte.
+<figure class="diagram" aria-labelledby="dg-steer-caption">
+<figcaption id="dg-steer-caption">O ciclo do agente steer</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-steer-caption">
+<svg viewBox="0 0 560 144" width="560" height="144" role="img" aria-labelledby="dg-steer-title dg-steer-desc">
+<title id="dg-steer-title">O que o agente steer faz quando uma execução para</title>
+<desc id="dg-steer-desc">O agente steer inicia o yokai com a flag json. Quando a execução sai, o agente lê o código de parada. Se consegue corrigir a causa, ele corrige e inicia a execução de novo. Se a decisão é sua, ele pergunta a você.</desc>
+<defs><marker id="dg-steer-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">yokai --json</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-steer-head)"/>
+<text class="dg-note" x="180" y="8">a execução sai</text>
+<rect class="dg-box is-solid" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="48">Código de parada</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-steer-head)"/>
+<text class="dg-note" x="380" y="8">decisão sua</text>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">Pergunta a você</text>
+<path class="dg-line" d="M280 76V112H80V80" marker-end="url(#dg-steer-head)"/>
+<text class="dg-note" x="180" y="128">corrige a causa e inicia de novo</text>
+</svg>
+</div>
+</figure>
 
 ## Como começar
 
@@ -27,26 +46,26 @@ O Yokai continua executando e conferindo cada fase. O agente steer só trabalha 
 
 Um agente sem a skill lê as mesmas regras com `yokai guidance steer`.
 
-## O que acontece depois
+## O ciclo
 
-O agente repete um ciclo até o quadro terminar ou até precisar de você:
+O agente repete quatro passos até o quadro terminar ou até precisar de você:
 
-1. Inicia `yokai --json` em segundo plano.
+1. Inicia o `yokai --json` em segundo plano.
 2. Espera a execução sair.
-3. Lê por que ela parou: o código de parada, na última linha da saída.
-4. Corrige a causa e inicia de novo, ou manda uma mensagem e espera.
+3. Lê o código de parada na última linha da saída.
+4. Corrige a causa e inicia de novo, ou envia uma mensagem a você e espera.
 
-No fim, ele relata quais fases terminaram, o que corrigiu e o que você decidiu.
-
-Uma mensagem do agente é parecida com esta:
+Uma mensagem do agente é mais ou menos assim:
 
 ```text
 O Yokai parou na P3 com o código gated: a fase precisa de aprovação. Responda sim e eu rodo a P3.
 ```
 
+No fim, ele relata quais fases terminaram, o que corrigiu e o que você decidiu.
+
 ## O que o agente faz em cada parada
 
-Toda parada traz um código de parada. O agente escolhe a ação por esse código.
+O agente escolhe a ação pelo código de parada.
 
 | A execução parou porque | Código de parada | O agente |
 | --- | --- | --- |
@@ -59,20 +78,22 @@ Toda parada traz um código de parada. O agente escolhe a ação por esse códig
 | Alguém parou a execução | `aborted` | Deixa a execução parada |
 | Outro motivo | Um código que ele não conhece | Pergunta a você |
 
-[Diagnóstico da execução](/docs/yokai/troubleshooting#códigos-de-parada) diz o que conferir em cada código quando o agente perguntar.
+Quando o agente perguntar, [Problemas na execução](/docs/yokai/troubleshooting#códigos-de-parada) diz o que conferir em cada código.
 
 ## O que continua com você
 
-Quatro coisas continuam com você. O agente pergunta sobre elas e nunca decide:
+O agente pergunta sobre quatro coisas e nunca decide nenhuma delas.
 
-- **As verificações.** O agente não edita `.koi/sensors/`, a revisão do gate, o status de um cartão nem os limites do `.koi/yokai.yml`.
-- **A aprovação.** Um sim vale para uma fase. Na próxima fase com aprovação, o agente pergunta de novo.
-- **O teto.** O agente passa o número que você deu e nunca muda esse número.
-- **O fim do quadro.** O agente relata e indica `/junji consolidate`. Encerrar a execução é com você.
+| É seu | O que o agente faz no lugar |
+| --- | --- |
+| As verificações | Ele não edita `.koi/sensors/`, a revisão do gate, o status de um cartão nem os limites do `.koi/yokai.yml` |
+| A aprovação | Um sim vale para uma fase. Na próxima fase com aprovação, ele pergunta de novo |
+| O teto | Ele passa o número que você deu e nunca o altera |
+| O fim do quadro | Ele relata e aponta o `/junji consolidate`. Encerrar o trabalho é com você |
 
-## Definir um teto de gasto (opcional)
+## Definir um teto de gasto
 
-Uma execução conduzida não tem teto de gasto, a menos que você defina um. Para definir, inclua a flag no pedido:
+Uma execução conduzida não tem teto de gasto, a menos que você defina um. Inclua a flag no pedido:
 
 ```text
 /yokai steer as fases restantes com --max-cost 25. Me pergunte no Slack, em #pedidos.
@@ -80,31 +101,21 @@ Uma execução conduzida não tem teto de gasto, a menos que você defina um. Pa
 
 Use `--max-tokens` com agentes que não informam custo.
 
-- O teto conta cada execução a partir do zero. Como o agente inicia várias, o total pode passar do número. O relatório dele traz a soma.
-- Os turnos do próprio agente steer são cobrados pelo ambiente dele, fora do teto.
-- Sem teto, cada fase continua limitada: 3 iterações de Build, 3 ciclos de recuperação e uma correção do agente.
+- **O total pode passar do número.** O teto conta cada execução a partir do zero, e o agente inicia várias. O relatório dele traz a soma.
+- **Os turnos do próprio agente steer ficam fora do teto.** Quem cobra por eles é o ambiente dele.
+- **Cada fase é limitada mesmo sem teto:** 3 iterações de Build, 3 ciclos de recuperação e uma correção do agente.
 
 ## Até onde confiar
 
-O Yokai não distingue o agente steer de você. Os dois são um chamador com um shell. Por isso, as regras acima valem pelo texto da skill, e o Yokai não as impõe.
+O Yokai não distingue o agente steer de você, porque os dois são um chamador com um shell. Por isso as regras acima valem pelo texto da skill, e o Yokai não as impõe.
 
-O que o próprio Yokai garante não muda:
-
-- Os sensores conferem cada fase.
-- O contrato é conferido no disco.
-- Uma fase com aprovação para, a menos que a execução tenha `--allow-gated`.
+O que o próprio Yokai garante não muda: os sensores conferem cada fase, o contrato é conferido no disco, e uma fase com aprovação para se a execução não tiver `--allow-gated`.
 
 Para manter uma decisão longe do agente, deixe-a fora das ferramentas dele. Um agente em que você não confia para usar `--allow-gated` não deve conduzir a execução.
 
-## Sem agente: ler o resultado
+## Sem agente
 
-O `yokai --json` é uma execução headless que escreve JSON no stdout, um objeto por linha. A última linha é o registro de resultado:
-
-```json
-{"type":"result","outcome":"halt","code":"recovery-exhausted","phase":"P3","reason":"recovery did not resolve P3 after 3 cycle(s)"}
-```
-
-Um script consegue ler o registro:
+O `yokai --json` escreve um objeto JSON por linha, e a última linha é o registro de resultado. Um script consegue ler:
 
 ```bash
 yokai --json > run.jsonl
@@ -117,8 +128,6 @@ tail -n 1 run.jsonl | jq -r '.code // .outcome'
 
 | Sintoma | Causa | Correção |
 | --- | --- | --- |
-| A saída não tem registro de resultado | A execução não conseguiu começar, então nenhuma fase rodou. Falta preparação ou o preflight falhou | Leia o fim do stderr e rode `yokai doctor` |
+| A saída não tem registro de resultado | A execução não conseguiu começar, então nenhuma fase rodou. Falta preparação ou a verificação inicial falhou | Leia o fim do stderr e rode `yokai doctor` |
 | A árvore está suja na execução seguinte | O arquivo de saída está dentro do repositório, ou o agente deixou a correção sem commit | Tire o arquivo de lá e faça o commit da correção |
 | O agente inicia de novo depois de toda parada | Ele não está seguindo a skill | Pare o agente e confira se a skill yokai está instalada para ele |
-
-[Rodar sozinho](/docs/koi/autonomous) compara os jeitos de rodar.

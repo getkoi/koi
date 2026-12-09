@@ -5,6 +5,7 @@ import { Icon } from "../ui/Icon";
 import { Handbook } from "../ui/Handbook";
 import { VerbMap } from "../ui/VerbMap";
 import { verbs, type Verb } from "../lib/verbs";
+import { isGuide } from "../lib/i18n";
 import { VerbIndex } from "../ui/VerbIndex";
 import { useClips } from "../ui/Clip";
 import {
@@ -44,6 +45,9 @@ export function Docs({
           />
         </article>
         <aside className="ref-links">
+          <a href={p.guides}>
+            {words[lang].guides} <Icon name="arrow" size={15} />
+          </a>
           <a href={p.recipes}>
             {words[lang].recipes} <Icon name="arrow" size={15} />
           </a>
@@ -67,7 +71,8 @@ export function Doc({
 }) {
   const p = paths[lang],
     pt = lang === "pt",
-    verbGuide = topic.id === "junji";
+    verbGuide = topic.id === "junji",
+    guide = isGuide(topic.id);
   const prose = useRef<HTMLDivElement>(null);
   useClips(prose, body.html);
   const [tool, verb] = topic.id.split("/");
@@ -104,10 +109,16 @@ export function Doc({
               alt=""
             />
           )}
-          <a className="eyebrow" href={p.docs}>
-            {words[lang].docs}
-            {topic.group === "koi" ? "" : " / " + topic.group}
-          </a>
+          {guide ? (
+            <a className="eyebrow" href={p.guides}>
+              {words[lang].guides}
+            </a>
+          ) : (
+            <a className="eyebrow" href={p.docs}>
+              {words[lang].docs}
+              {topic.group === "koi" ? "" : " / " + topic.group}
+            </a>
+          )}
           <h1>{topic.title}</h1>
           {(!pt || verbGuide || card || tool === "junji") && (
             <p>{topic.description}</p>
@@ -121,7 +132,11 @@ export function Doc({
         />
         {verbGuide && <VerbIndex lang={lang} />}
         <aside className="ref-links">
-          <a href={p.docs}>{words[lang].docs}</a>
+          {guide ? (
+            <a href={p.guides}>{words[lang].guides}</a>
+          ) : (
+            <a href={p.docs}>{words[lang].docs}</a>
+          )}
           <a href={"/read/" + lang + "/" + topic.id + ".md"}>Markdown</a>
         </aside>
       </article>

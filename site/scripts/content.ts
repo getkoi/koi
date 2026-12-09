@@ -12,6 +12,7 @@ import {
   repo,
   storyTitle,
   waysTitle,
+  hammerTitle,
   sensorsTitle,
   words,
   type Language,
@@ -28,6 +29,7 @@ import { RECIPES } from "../src/data/recipes.ts";
 import { localRecipe } from "./recipes-pt.ts";
 import { verbs } from "../src/lib/verbs.ts";
 import { overviewTopic } from "../src/lib/handbook.ts";
+import { isGuide, topicPath } from "../src/lib/i18n.ts";
 import { clipNames, withClips } from "../src/lib/clips.ts";
 import {
   cardSrc,
@@ -216,7 +218,7 @@ export function generateContent() {
       const title = l === "pt" ? pt[0].slice(2) : String(en.data.title);
       const description =
         l === "pt" ? plain(pt[1]) : String(en.data.description);
-      const url = paths[l].docs + "/" + id;
+      const url = topicPath(l, id);
       catalog[l].push({
         id,
         title,
@@ -235,7 +237,7 @@ export function generateContent() {
       json("docs/" + l + "/" + id, rendered);
       search[l].push(
         ...searchEntries(
-          words[l].docs,
+          isGuide(id) ? words[l].guides : words[l].docs,
           id === overviewTopic ? paths[l].docs : url,
           title,
           withClips(body, l, "text"),
@@ -266,6 +268,7 @@ export function generateContent() {
   const storyHtml: Record<string, string> = {};
   const waysHtml: Record<string, string> = {};
   const sensorsHtml: Record<string, string> = {};
+  const hammerHtml: Record<string, string> = {};
   for (const l of langs) {
     const p = paths[l],
       starter =
@@ -286,7 +289,7 @@ export function generateContent() {
           ? "Se a primeira fase ficou como você esperava, envie `/junji goal` no mesmo chat. As outras fases rodam sozinhas, uma por vez, e o agente para e mostra o motivo quando precisa de você: uma verificação falhou, uma fase pede aprovação ou a entrega está pronta para você testar."
           : "If the first phase looks right, send `/junji goal` in the same chat. The remaining phases run on their own, one at a time, and the agent stops and shows why when it needs you: a check failed, a phase is gated, or the delivery is ready for you to try.") +
         "\n\n[" +
-        (l === "pt" ? "Rodar sozinho" : "Run on its own") +
+        (l === "pt" ? "Execução autônoma" : "Run on its own") +
         "](" +
         origin +
         p.docs +
@@ -330,7 +333,14 @@ export function generateContent() {
     storyHtml[l] = told(p.article, storyTitle, story);
     waysHtml[l] = told(p.ways, waysTitle[l], ways);
     sensorsHtml[l] = told(p.sensors, sensorsTitle[l], sensors);
-    for (const page of ["pricing", "author"] as const)
+    hammerHtml[l] = told(
+      p.hammer,
+      hammerTitle[l],
+      l === "pt"
+        ? read("src/content/pt/not-a-hammer.md")
+        : matter(read("src/content/blog/not-a-hammer.mdx")).content,
+    );
+    for (const page of ["pricing"] as const)
       search[l].push({
         u: p[page],
         g: words[l][page],
@@ -359,8 +369,8 @@ export function generateContent() {
     json("recipes-" + l, recipes);
     for (const r of recipes)
       search[l].push({
-        u: p.recipes + "#" + r.id,
-        g: words[l].recipes,
+        u: (r.kind === "sandbox" ? p.sandboxRecipes : p.recipes) + "#" + r.id,
+        g: r.kind === "sandbox" ? words[l].sandboxRecipes : words[l].recipes,
         t: r.title,
         h: "",
         x: [r.description, ...r.requirements, ...r.steps].join(" "),
@@ -418,16 +428,21 @@ export function generateContent() {
       [index, starter, ...full[l]].join("\n\n---\n\n"),
     );
   }
+  for (const t of catalog.en)
+    if ((t.kind === "tutorial") !== isGuide(t.id))
+      throw new Error(
+        t.id + ": tutorials, and only tutorials, live in the guides/ folder",
+      );
   json("catalog", catalog);
   for (const l of langs) json("search/" + l, search[l]);
-  json("stories", { storyHtml, waysHtml, sensorsHtml });
+  json("stories", { storyHtml, waysHtml, sensorsHtml, hammerHtml });
   write(
     "public/search.json",
     JSON.stringify(
       catalog.en.map((d) => ({
         ...d,
         navLabel: d.title,
-        href: paths.en.docs + "/" + d.id,
+        href: topicPath("en", d.id),
         section: d.group,
         text: plain(read("public/read/en/" + d.id + ".md")),
       })),

@@ -187,4 +187,4 @@ Os três combinados também estão lá:
 - **A exceção.** Uma fase marcada para aprovação faz a execução esperar. Quando para por um teste vermelho ou pelo teto de gasto, o Yokai headless sai com código `2`, que eu ligo a uma notificação.
 - **A colheita.** O Koi nunca roda `/junji consolidate` sozinho. Esse passo registra a entrega na documentação do projeto e é sempre de uma pessoa.
 
-Para começar, escolha uma mudança pequena, cujo resultado você consiga conferir pessoalmente. O [guia da primeira fase](/docs/koi/quickstart) prepara esse primeiro ciclo e deixa o resto rodar sozinho.
+Para começar, escolha uma mudança pequena, cujo resultado você consiga conferir pessoalmente. O [guia da primeira fase](/guias/first-run) prepara esse primeiro ciclo e deixa o resto rodar sozinho.

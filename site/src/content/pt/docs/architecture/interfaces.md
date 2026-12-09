@@ -1,47 +1,72 @@
 # Cockpit e modo headless
 
-O mesmo supervisor roda por trás de duas interfaces: um cockpit no terminal, que você acompanha e pode parar, e um fluxo de texto simples para CI ou scripts. Nenhuma delas muda o que o supervisor faz.
+O mesmo supervisor roda por trás de duas interfaces: um cockpit no terminal, que você acompanha e pode parar, e um fluxo de texto simples para CI ou scripts. Nenhuma das duas muda o que o supervisor faz.
 
-## Um supervisor, duas vistas
+O supervisor emite eventos: uma fase começou, um ato começou, um sensor falhou, o agente escreveu uma linha. Uma interface só mostra esses eventos. Trocar de interface, ou de tema, nunca muda qual fase roda nem como ela é conferida.
 
-O supervisor emite eventos: uma fase começou, um ato começou, um sensor falhou, o agente escreveu uma linha. Uma interface só os mostra. Trocar de interface, ou de tema, nunca muda qual fase roda nem como ela é conferida.
+<figure class="diagram" aria-labelledby="dg-views-caption">
+<figcaption id="dg-views-caption">Um supervisor, duas vistas</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-views-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-views-title dg-views-desc">
+<title id="dg-views-title">O supervisor alimenta duas interfaces</title>
+<desc id="dg-views-desc">O supervisor envia os mesmos eventos a duas interfaces. O cockpit serve a uma pessoa que acompanha e pode parar a execução. O headless serve a CI, servidores e scripts.</desc>
+<defs><marker id="dg-views-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box is-solid" x="200" y="16" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="40">Supervisor</text>
+<path class="dg-line" d="M280 68V96H120V116" marker-end="url(#dg-views-head)"/>
+<path class="dg-line" d="M280 96H440V116" marker-end="url(#dg-views-head)"/>
+<text class="dg-note is-start" x="296" y="82">eventos</text>
+<rect class="dg-box" x="40" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="120" y="144">Cockpit</text>
+<text class="dg-note" x="120" y="184">você acompanha e para</text>
+<rect class="dg-box" x="360" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="440" y="144">Headless</text>
+<text class="dg-note" x="440" y="184">CI, servidores, scripts</text>
+</svg>
+</div>
+</figure>
 
 | | Cockpit | Headless |
 | --- | --- | --- |
-| Como iniciar | `yokai` em um terminal | `yokai --headless`, ou qualquer execução cuja saída não seja um terminal |
-| Mostra | Lista de fases, fluxo do agente ao vivo, medidor de contexto, vistas Sessions e Deliverable | Uma linha simples por evento, mais o texto do agente |
-| Setup | Abre o assistente de preparação quando algo precisa de atenção; `p` o reabre no fim da fase | Nunca pergunta, nunca grava padrões, nunca gera sensores |
-| Parar e retomar | `x` para a fase, `r` retoma a mesma execução | Sem controle interativo; rode de novo para continuar |
+| Como iniciar | `yokai` em um terminal | `yokai --headless`, ou qualquer execução cuja saída padrão não é um terminal |
+| O que mostra | A lista de fases, o fluxo ao vivo do agente, o medidor de contexto e as vistas Sessions e Deliverable | Uma linha simples por evento, mais o texto do agente |
+| Setup | Abre o assistente de preparação quando algo pede atenção. O `p` reabre na próxima troca de fase | Nunca pergunta, nunca grava padrões, nunca gera sensores |
+| Parar e retomar | O `x` para a fase, e o `r` retoma a mesma execução | Sem controle interativo. Rode de novo para continuar |
 | Em uma parada definitiva | Mostra HALT com o motivo | Sai com o código `2` |
 
 ## O cockpit
 
-O cockpit é somente leitura: ele acompanha o supervisor, mas não dita o ritmo dele. O cabeçalho mostra o agente e o modelo ativos e o custo e os tokens acumulados. A coluna esquerda lista as fases com os tiers delas e as linhas recentes do ledger. O corpo mostra uma de três vistas, alternadas com `w`:
+O cockpit é somente leitura: ele acompanha o supervisor, mas não dita o ritmo dele. O cabeçalho mostra o agente e o modelo ativos, com o custo e os tokens acumulados. A coluna da esquerda lista as fases com os tiers e as linhas recentes do ledger. O corpo mostra uma de três vistas, que o `w` alterna.
 
-- Cockpit: o fluxo ao vivo do agente na fase atual, com as faixas de Plan, Build e Seal e a contagem de iterações.
-- Sessions: cada turno de agente que a fase abriu, agrupado sob a fase, com uma barra de contexto para cada sessão.
-- Deliverable: o intervalo de commits que uma fase concluída produziu, como árvore de arquivos e patch destacado.
+| Vista | O que mostra |
+| --- | --- |
+| Cockpit | O fluxo ao vivo do agente na fase atual, com as faixas de Plan, Build e Seal e a contagem de iterações |
+| Sessions | Cada turno de agente que a fase abriu, com uma barra de contexto por sessão |
+| Deliverable | O intervalo de commits que uma fase concluída produziu, como árvore de arquivos e patch destacado |
 
-Abaixo do medidor, o trilho de fases mostra onde a fase está: `plan → coder → sensors → judge → seal → gate`. Ele fica quieto durante a recuperação.
+Abaixo do medidor, o trilho da fase mostra onde ela está: `plan → coder → sensors → judge → seal → gate`. Ele fica em silêncio durante a recuperação.
 
-O fluxo do agente não é um arquivo histórico. Ele é limpo a cada fase nova e guarda uma quantidade limitada de texto. O registro durável de cada turno é `.koi/run/sessions.jsonl`.
+O fluxo do agente não é um arquivo histórico. Ele é limpo a cada fase nova e guarda uma quantidade limitada de texto. O registro durável de cada turno é o `.koi/run/sessions.jsonl`.
 
 ## Parada e parada definitiva
 
-As duas palavras querem dizer coisas diferentes.
+As duas expressões querem dizer coisas diferentes.
 
-- Parada (Stopped): você apertou `x`, ou o agente estourou o tempo, morreu ou perdeu a conexão. A execução está intacta. Aperte `r` para continuar.
-- Parada definitiva (Halt): o contrato quebrou de um jeito que o supervisor não vai ultrapassar: um teto de custo, uma fase com aprovação sem `--allow-gated` ou uma falha com `recovery: false`. Não há `r`. Leia o motivo, corrija a causa e inicie de novo.
+| | Parada (Stopped) | Parada definitiva (Halted) |
+| --- | --- | --- |
+| Causa | Você apertou `x`, ou o agente estourou o tempo, morreu ou perdeu a conexão | O supervisor não passa deste ponto: um teto de custo, uma fase com aprovação sem `--allow-gated`, ou uma falha com `recovery: false` |
+| A execução | Intacta | Encerrada, com um motivo |
+| O que fazer | Aperte `r` para continuar | Leia o motivo, corrija a causa e rode de novo |
 
-Se a máquina perder energia, a próxima execução do `yokai` continua sozinha a partir do status do cartão.
+Se a máquina ficar sem energia, a próxima execução do `yokai` continua sozinha a partir do status do cartão.
 
 ## Headless na prática
 
-O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele nunca pergunta nada. Se falta preparação, ele para com uma mensagem antes de qualquer fase rodar.
+O headless é o jeito de uma execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele nunca pergunta nada. Se faltar preparação, ele para com uma mensagem antes de qualquer fase rodar.
 
-Sem `--once`, ele executa uma fase depois da outra até uma parada ou o fim do quadro. Como ninguém está olhando, as interrupções do agente viram parada definitiva, e o código de saída é o único sinal.
+Sem `--once`, ele executa uma fase depois da outra até uma parada definitiva ou o fim do quadro. Como ninguém está olhando, as interrupções do agente viram paradas definitivas, e o código de saída é o único sinal.
 
-[Rodar sozinho](/docs/koi/autonomous) traz a preparação, as flags, os códigos de saída e receitas para `tmux`, `nohup`, alertas e GitHub Actions.
+[Execução autônoma](/docs/koi/autonomous) traz a preparação, as flags, os códigos de saída e receitas para `tmux`, `nohup`, alertas e GitHub Actions.
 
 ## O que o fluxo do agente mostra
 
@@ -72,8 +97,10 @@ Tudo perde as sequências de controle do terminal antes de ser impresso, e nada 
 
 ## O que pode dar errado
 
-- O cockpit parece congelado com `waiting on sensors…`. Uma suíte de testes longa está rodando, e o cockpit baixa a taxa de quadros enquanto espera. Aumente `sensor_timeout_secs` se as suítes realmente levam mais de 15 minutos.
-- O medidor de contexto diz `usage at turn end`. O OpenCode só informa o uso quando um turno termina. O Cursor não informa nada, então o medidor mostra o tamanho de janela declarado.
-- Um job headless sai na hora. Rode `yokai doctor` na mesma máquina. Ele lista o que falta preparar.
+| O que você vê | O que significa |
+| --- | --- |
+| O cockpit parece travado em `waiting on sensors…` | Uma suíte de testes longa está rodando, e o cockpit baixa a taxa de quadros enquanto espera. Aumente o `sensor_timeout_secs` se as suítes realmente levam mais de 15 minutos |
+| O medidor de contexto diz `usage at turn end` | O OpenCode só informa o uso quando um turno termina. O Cursor não informa, então o medidor mostra o tamanho declarado da janela |
+| Um job headless sai na hora | Rode `yokai doctor` na mesma máquina. Ele lista o que falta preparar |
 
-[Painel do terminal](/docs/yokai/tui) lista cada tecla e cada vista.
+[Cockpit](/docs/yokai/tui) lista todas as teclas e vistas.

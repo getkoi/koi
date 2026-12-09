@@ -1,8 +1,8 @@
-# Diagnóstico da execução
+# Problemas na execução
 
 Procure uma mensagem ou um sintoma de uma execução do Yokai e encontre a causa e a correção: falhas de gate e de contrato, Build, recuperação, timeouts e sandboxes.
 
-Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de instalação e da primeira execução, veja [Problemas de instalação](/docs/koi/troubleshooting).
+Comece com `yokai doctor --probe` na raiz do repositório. Depois procure o seu código de parada na primeira tabela, ou a sua mensagem nas tabelas seguintes. Para problemas de instalação e da primeira execução, veja [Problemas de instalação](/docs/koi/install#o-que-pode-dar-errado).
 
 ## Códigos de parada
 
@@ -26,7 +26,7 @@ Toda parada tem um código de parada. O `yokai --json` mostra o código na últi
 | Mensagem ou sintoma | Causa | Correção |
 | --- | --- | --- |
 | Avaliação de fase ausente ou incompleta | Os tiers usam modelos diferentes e um cartão não tem `yokai.model-tier` ou `yokai.reason` | Aprove os tiers no `yokai setup` ou com `/yokai assess` |
-| Revisão do gate mudou ou falta | A barra, um sensor ou o ambiente mudou, ou um recibo antigo precisa de migração | `yokai migrate` para um recibo antigo; senão, revise as verificações no `yokai setup` |
+| Revisão do gate mudou ou falta | A barra, um sensor ou o ambiente mudou, ou um recibo antigo precisa de migração | `yokai migrate` para um recibo antigo. Senão, revise as verificações no `yokai setup` |
 | A revisão de fumaça falha com erro de script | Sintaxe errada, pasta de trabalho errada, ferramenta faltando | Corrija o script ou o ambiente e teste de novo. Mantenha como estão as falhas reais do produto |
 | Gate vermelho em toda fase | Uma verificação sempre falha | Rode cada script com `bash .koi/sensors/NN-nome.sh` e corrija o que ele apontar. Veja [Sensores](/docs/yokai/sensors) |
 | `gate red after phase P2 (sensor …)` mesmo com o Build verde | O Seal mudou código de produto, ou um teste é instável | O cartão volta para `todo` e o `nextAction` vira `/junji next`. Corrija a causa e inicie de novo. O commit do Seal fica |
@@ -69,9 +69,9 @@ Se o agente não está instalado, veja [Configurar o agente](/docs/koi/agents#se
 
 | Mensagem ou sintoma | Causa | Correção |
 | --- | --- | --- |
-| `` `…` (the adapter for `…`) no longer exists; reinstall it `` | O agente instalado foi apagado depois que o Yokai o resolveu | Rode `koi agents install <nome>` de novo |
+| `` `…` (the adapter for `…`) no longer exists. Reinstall it `` | O agente instalado foi apagado depois que o Yokai o resolveu | Rode `koi agents install <nome>` de novo |
 | `` the agent adapter for `…` exited during startup ``, com linhas `stderr:` | O adaptador saiu antes do handshake do ACP, muitas vezes por falta de login ou instalação quebrada | Leia as linhas `stderr:`. Rode o agente uma vez à mão |
-| `` `…` needs a login before it can run … yokai stopped without retrying `` | O agente respondeu *authentication required*. O yokai para na hora: sem nova tentativa, sem outro candidato, sem outro agente | Faça login pelo próprio agente (a mensagem diz como; veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)) e rode `yokai` de novo. A mensagem lista os métodos de login quando o agente os envia |
+| `` `…` needs a login before it can run … yokai stopped without retrying `` | O agente respondeu *authentication required*. O yokai para na hora: sem nova tentativa, sem outro candidato, sem outro agente | Faça login pelo próprio agente (a mensagem diz como. Veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)) e rode `yokai` de novo. A mensagem lista os métodos de login quando o agente os envia |
 | `` `…` refused to continue (stop reason: refusal) `` | O agente recusou a tarefa, e o próximo candidato também (ou não havia outro). Nenhum sensor rodou e nenhum reparo foi gasto | Procure no plano da fase ou no prompt algo que o agente não vai fazer, mude e rode `yokai` de novo |
 | Aviso: `skip … (unreachable: adapter not installed)`, `(… adapter exited during startup)`, `(unstable: timed out)` | A busca por candidatos pulou um candidato por um motivo de início conhecido | Corrija esse agente (o `yokai doctor` mostra o handshake de cada agente), ou deixe a busca usar o próximo |
 | `the agent speaks ACP protocol version …` | O adaptador fala uma versão de protocolo diferente do ACP v1 | Atualize ou fixe o adaptador numa versão que fale v1 |
@@ -103,10 +103,10 @@ Se o agente não está instalado, veja [Configurar o agente](/docs/koi/agents#se
 | `BOARD.json` sumiu no meio da execução | Um agente rodou o consolidate durante um turno | Restaure `.koi/run/` pelo Git |
 | Arquivos na raiz do repositório em vez de `.koi/run/` | O agente ignorou a regra de caminhos | Mova-os e inicie de novo |
 
-## Lista para escalar o problema
+## Se nada aqui resolver
 
-1. `yokai doctor --probe` na raiz do repositório.
+1. Rode `yokai doctor --probe` na raiz do repositório.
 2. Rode cada `.koi/sensors/*.sh` manualmente.
-3. Leia a última linha de `.koi/run/ledger.jsonl` e, se existirem, `.koi/run/RECOVERY.md` e `saves/`.
-4. Em falhas de Build, leia `.koi/run/FEEDBACK.md`.
-5. Confira as [flags de execução](/docs/yokai/run) e a [recuperação](/docs/architecture/recovery).
+3. Leia a última linha do `.koi/run/ledger.jsonl` e depois o `.koi/run/RECOVERY.md` e a pasta `saves/`, se existirem.
+4. Em uma falha de Build, leia o `.koi/run/FEEDBACK.md`.
+5. Confira as [flags da execução](/docs/yokai/run#flags-para-uma-execução) e como a [recuperação](/docs/architecture/recovery) funciona.

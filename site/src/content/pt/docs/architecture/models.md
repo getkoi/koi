@@ -1,21 +1,21 @@
 # Tiers de modelo
 
-O Yokai não fixa um modelo para a execução inteira. Cada fase recebe um tier de capacidade, cada tier lista candidatos de agente e modelo em ordem, e cada turno pega o primeiro candidato que abre.
+O Yokai não fixa um modelo para a execução inteira. Cada fase recebe um tier de capacidade, cada tier lista candidatos de agente e modelo em ordem, e cada turno usa o primeiro candidato que abrir.
 
-## Por que tiers
+Renomear um campo e redesenhar uma máquina de estados não pedem o mesmo modelo. Um tier diz quanta capacidade uma fase precisa, e as suas configurações ligam cada tier a agentes e modelos concretos. Quando um provedor muda os modelos, você edita uma lista no `.koi/yokai.yml`, e não cada fase.
 
-Renomear um campo e redesenhar uma máquina de estados não pedem o mesmo modelo. Um tier descreve quanta capacidade uma fase precisa. As suas configurações ligam cada tier a agentes e modelos concretos. Quando um provedor muda a linha de modelos, você edita uma lista em `.koi/yokai.yml` em vez de cada fase.
-
-O Junji sozinho não usa tiers. Quando você roda `/junji next`, a fase roda com o agente e o modelo que estiverem abertos.
+O Junji sozinho não usa tiers. Com `/junji next`, a fase roda com o agente e o modelo que estiverem abertos.
 
 ## As peças
 
-- Tier: uma de quatro faixas, `low`, `medium`, `high` ou `ultra`. O padrão é `medium`.
-- Avaliação de fase: o tier escolhido para uma fase, com um motivo de uma linha, aprovado por uma pessoa. Em um quadro JSON, fica no cartão como `"yokai": {"model-tier": "high", "reason": "..."}`.
-- Candidato: um agente com modelo, esforço e velocidade opcionais, como `{agent: claude, model: opus}`. Um tier guarda uma lista ordenada de candidatos. O primeiro é o preferido.
-- Papel: o tipo de turno. Plan, coder, judge e seal usam o tier da fase, a menos que você os suba. Repair, fix e triage (Diagnose) usam `ultra`, a menos que você defina outro.
+| Peça | O que é |
+| --- | --- |
+| Tier | Uma de quatro faixas: `low`, `medium`, `high` ou `ultra`. O padrão é `medium` |
+| Avaliação de fase | O tier escolhido para uma fase, com um motivo de uma linha, aprovado por uma pessoa. Em um quadro JSON, fica no cartão como `"yokai": {"model-tier": "high", "reason": "..."}` |
+| Candidato | Um agente com modelo, esforço e velocidade opcionais, como `{agent: claude, model: opus}`. Um tier guarda uma lista ordenada de candidatos, e o primeiro é o preferido |
+| Papel | O tipo de turno. Plan, coder, judge e seal usam o tier da fase, a menos que você os suba. Repair, fix e triage (Diagnose) usam `ultra`, a menos que você mude |
 
-Um tier é uma faixa, não um modelo. O Yokai trata os IDs de modelo como textos opacos que o agente fornece. Ele nunca os interpreta.
+Um tier é uma faixa, não um modelo. O Yokai trata os IDs de modelo como textos opacos que o agente fornece.
 
 ## Como um turno escolhe o candidato
 
@@ -46,12 +46,18 @@ Um tier é uma faixa, não um modelo. O Yokai trata os IDs de modelo como textos
 </div>
 </figure>
 
-1. Se você iniciou com `--agent`, `--model` ou `--effort`, o Yokai monta um candidato com essas flags e pula o resto desta lista.
-2. Se não, ele encontra o tier do papel: `roles.<role>.tier`, se definido; senão o tier da fase para plan, coder, judge e seal; senão `ultra` para repair, fix e triage.
-3. Ele percorre a lista de candidatos desse tier quando o turno abre. Se um candidato não consegue abrir sessão porque está inacessível, limitado por taxa ou instável, o Yokai grava uma linha de skip no `ledger.jsonl` e tenta o próximo no mesmo turno.
-4. Um candidato pulado só é tentado de novo depois de `tiers.retry_after_secs` (3600 segundos por padrão). Se todos os candidatos forem pulados, a execução para.
+1. **As flags vencem.** Se você rodou com `--agent`, `--model` ou `--effort`, o Yokai monta um candidato com essas flags e pula o resto desta lista.
+2. **O tier do papel.** Nos outros casos, ele usa `roles.<role>.tier`, se existir. Sem isso, plan, coder, judge e seal ficam com o tier da fase, e repair, fix e triage ficam com `ultra`.
+3. **A fila de candidatos.** O Yokai percorre a lista desse tier quando o turno abre. Se um candidato não consegue abrir uma sessão por estar fora do ar, limitado ou instável, o Yokai grava uma linha de skip no `ledger.jsonl` e tenta o seguinte no mesmo turno.
+4. **A espera.** Um candidato pulado só é tentado de novo depois de `tiers.retry_after_secs`, que é de 3600 segundos por padrão. Se todos forem pulados, a execução para.
 
-Um teste vermelho ou um Build que não converge é o trabalho falhando, não motivo para trocar de candidato. Uma opção de esforço ou velocidade que falta gera um aviso, não um skip. Um agente que morre no meio do turno é uma interrupção, e o turno pode se religar.
+Nem toda falha é motivo para trocar de candidato:
+
+| O que acontece | Como o Yokai trata |
+| --- | --- |
+| Um teste vermelho, ou um Build que não converge | O trabalho falhou. O candidato fica |
+| Uma opção de esforço ou de velocidade que não existe | Um aviso. O turno roda |
+| O agente morre no meio do turno | Uma interrupção. O turno pode se reconectar |
 
 ## Exemplo de configuração
 
@@ -78,21 +84,37 @@ roles:
     tier: high
 ```
 
-Com este arquivo, uma fase `medium` escreve código com o Sonnet e é revisada pelo Opus. Se o adaptador do Claude não conseguir abrir sessão, o turno do coder cai para o Codex com o modelo padrão dele.
+Com esse arquivo, uma fase `medium` é codificada com o Sonnet e revisada pelo Opus. Se o adaptador do Claude não conseguir abrir uma sessão, o turno do coder passa para o Codex com o modelo padrão dele.
 
-`model_mode: single` quer dizer que você escolheu One model no setup: o mesmo agente e modelo preenchem as quatro faixas.
+`model_mode: single` significa que você escolheu One model no setup: o mesmo agente e o mesmo modelo preenchem as quatro faixas.
 
 ## Quem escolhe o tier
 
-Com um modelo só para todos os tiers não há o que escolher: as fases não precisam de tier, o setup não tem a etapa Phases e o modo headless não pede um.
+Com um modelo só para todos os tiers, não há o que escolher. As fases não precisam de tier, o setup não tem a etapa Phases e a execução headless não pede nada.
 
-Quando os tiers usam modelos diferentes, cada fase não concluída precisa de um tier e de um motivo. Na etapa Phases do setup, Use defaults preenche Medium onde falta tier, e Propose with the agent pede ao seu agente um tier e um motivo por fase. A skill auxiliar opcional `/yokai assess` faz o mesmo pelo chat. Você aprova com Approve and continue. Uma escolha salva e completa é a referência: o Yokai não pergunta de novo na próxima execução nem a compara com um hash. Reavalie você mesmo quando o escopo de uma fase mudar. Com modelos diferentes por tier, o modo headless para se uma fase não tem tier ou motivo.
+Quando os seus tiers usam modelos diferentes, cada fase não terminada precisa de um tier e de um motivo. A etapa Phases do setup oferece dois jeitos de preencher, e a skill opcional `/yokai assess` faz o mesmo pelo chat.
 
-Um guia aproximado: `low` para edições mecânicas com verificações claras, `medium` para trabalho delimitado com bons testes, `high` para mudanças entre módulos e migrações, `ultra` para trabalho muito acoplado em que mais uma tentativa fracassada sai cara. [Agentes e modelos](/docs/yokai/models) sugere modelos concretos.
+| Opção | O que faz |
+| --- | --- |
+| Use defaults | Preenche Medium onde falta um tier |
+| Propose with the agent | Pede ao seu agente um tier e um motivo por fase |
+
+Você aprova com Approve and continue. Uma escolha salva e completa vale como definitiva: o Yokai não pergunta de novo na execução seguinte, então reveja você mesmo quando o escopo de uma fase mudar. Uma execução headless para se uma fase estiver sem tier ou sem motivo.
+
+| Tier | Um guia aproximado |
+| --- | --- |
+| `low` | Edições mecânicas com verificações claras |
+| `medium` | Trabalho delimitado com bons testes |
+| `high` | Mudanças entre módulos e migrações |
+| `ultra` | Trabalho muito acoplado, em que mais uma tentativa falha custa caro |
+
+[Agentes e modelos](/docs/yokai/models) sugere modelos concretos.
 
 ## O que pode dar errado
 
-- `missing or incomplete phase assessment`. Os tiers usam modelos diferentes e uma fase não tem `model-tier` ou `reason`. Abra o `yokai setup` e conclua a etapa Phases.
-- `tiers.medium must list at least one candidate`. Uma faixa é uma lista vazia. Acrescente um candidato ou rode o setup de novo.
-- Todos os candidatos pulados. O agente está deslogado ou sem cota. Corrija o login, ou espere `retry_after_secs`.
-- Um aviso como `effort ... exposes no ... selection`. O turno roda mesmo assim, mas o candidato define `effort` em um agente sem seletor de raciocínio, muitas vezes o Cursor. Tire `effort` desse candidato.
+| Mensagem | O que fazer |
+| --- | --- |
+| `missing or incomplete phase assessment` | Os seus tiers usam modelos diferentes, e uma fase está sem `model-tier` ou sem `reason`. Complete a etapa Phases no `yokai setup` |
+| `tiers.medium must list at least one candidate` | Uma faixa está com a lista vazia. Acrescente um candidato ou rode o setup de novo |
+| Todos os candidatos foram pulados | O agente está sem login ou sem cota. Corrija o login, ou espere o `retry_after_secs` |
+| Um aviso como `effort ... exposes no ... selection` | O candidato define `effort` em um agente sem seletor de raciocínio, quase sempre o Cursor. O turno roda mesmo assim. Remova o `effort` desse candidato |

@@ -1,6 +1,6 @@
-# Comandos do Yokai
+# Comandos
 
-Todos os subcomandos e flags do yokai, as variáveis de ambiente que ele lê e como cada agente aceito faz login.
+Cada subcomando e flag do yokai, as variáveis de ambiente que ele lê e como cada agente compatível faz login.
 
 ## Sinopse
 
@@ -14,35 +14,16 @@ yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
 yokai guidance sensors|assess|sandbox|turn|steer # mostra as regras da skill auxiliar
 ```
 
-Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no [assistente](/docs/yokai/preparation) ou pela skill auxiliar `/yokai`.
-
-O `setup` precisa de um terminal interativo no host e de um repositório Git. O `doctor` confere as ferramentas, os arquivos da execução, a revisão do gate, se a skill Junji está instalada (o `koi doctor` lista cada agente e a versão de cada skill) e qual `yokai` para Linux uma execução em sandbox vai usar. Também inicia o adaptador de cada agente configurado só para o handshake do ACP (sem sessão, sem prompt, sem custo) e mostra o protocolo, a versão do agente e os métodos de login. Uma falha diz se o adaptador não está instalado, caiu ao iniciar, fala outro protocolo ou estourou o tempo. Com `--probe`, também roda um turno mínimo por agente para confirmar que está logado; um erro de login mostra como entrar. O `guidance` não precisa de projeto.
-
-## Um turno fora de uma execução
-
-`yokai turn <agent> [prompt]` envia um prompt a um agente em uma sessão nova e mostra o que ele faz. [Passar uma tarefa a outro agente](/docs/yokai/turn) mostra como usar.
-
-| Forma ou flag | O que faz |
+| Subcomando | Observações |
 | --- | --- |
-| `<agent>` | Um nome verificado ou um id do registry instalado (`koi agents list`). `--agent` não é aceito |
-| `[prompt]` | O prompt. Sem ele, ou com `-`, o prompt vem do stdin |
-| `--list` | Mostra os agentes e se cada um está instalado. Não inicia nenhum agente |
-| `--list <agent>` | Inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*` |
-| `--wait-for <arquivo>` | Mantém o agente aberto depois do turno até o arquivo existir. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. O stderr avisa uma vez que está esperando |
-| `--wait-timeout <segundos>` | Limita a espera do `--wait-for` a partir do fim do turno; padrão `300` |
-| `--repo`, `--model`, `--effort` | As únicas opções globais que valem |
+| `setup` | Precisa de um terminal interativo no host e de um repositório Git. Veja [Preparar um projeto](/docs/yokai/preparation) |
+| `doctor` | Confere as ferramentas, os arquivos da execução, a revisão do gate, a skill do Junji e qual `yokai` Linux uma execução em sandbox vai usar. Também inicia o adaptador de cada agente configurado só para o handshake do ACP, sem sessão, sem prompt e sem custo |
+| `doctor --probe` | Também roda um turno mínimo por agente para confirmar o login. Um erro de login mostra como entrar |
+| `guidance` | Não precisa de projeto |
 
-- Não precisa de projeto preparado e não altera arquivos da execução. Nenhum gate, sensor ou juiz roda, e nada é commitado.
-- O agente age sem pedir confirmação e pode editar o repositório.
-- Roda sempre no host.
-- O stdout usa as mesmas linhas do `--headless`. O stderr recebe uma linha de fechamento.
+Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no assistente ou pela skill auxiliar `/yokai`.
 
-| Código de saída | Significado |
-| --- | --- |
-| `0` | O agente encerrou o turno |
-| `1` | O turno falhou: agente não instalado, sem login, caiu ou estourou o tempo |
-| `2` | O agente parou antes (limite de tokens ou de requisições, recusa), ou o arquivo do `--wait-for` não apareceu; o trabalho pode estar parcial |
-| `141` | O leitor do stdout saiu; o turno foi cancelado |
+Quando o handshake falha, o `doctor` diz se o adaptador não está instalado, caiu ao iniciar, fala outro protocolo ou estourou o tempo. O `koi doctor` lista cada agente e a versão de cada skill.
 
 ## Opções
 
@@ -53,13 +34,13 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`. O `tur
 | `--working-folder <path>` | nada | `.koi/run` |
 | `--repo <path>` | nada | `.` |
 | `--agent <name>` | listas de tiers | Fixa nesta execução: `claude`, `codex`, `cursor`, `opencode`, `antigravity` ou outro id do registry ACP |
-| `--model <id>` | listas de tiers | Fixa nesta execução; ID opaco |
-| `--effort <level>` | listas de tiers | Fixa nesta execução; nível opaco |
+| `--model <id>` | listas de tiers | Fixa nesta execução. ID opaco |
+| `--effort <level>` | listas de tiers | Fixa nesta execução. Nível opaco |
 | `--max-iters <n>` | `build.max_iters` | `3` quando não definido em lugar nenhum |
 | `--token-savings` | `token_savings` | Duas sessões por fase, com revisão obrigatória |
 | `--no-token-savings` | `token_savings` | Desliga um `true` salvo |
-| `--allow-gated` | nada | Autoriza fases com aprovação nesta execução; as diretrizes permanentes continuam valendo |
-| `--guarded` | nada | Para em cada fase com aprovação. Isso já é o padrão; a flag continua por causa de scripts antigos |
+| `--allow-gated` | nada | Autoriza fases com aprovação nesta execução. As diretrizes permanentes continuam valendo |
+| `--guarded` | nada | Para em cada fase com aprovação. Isso já é o padrão. A flag continua por causa de scripts antigos |
 | `--once` | nada | Executa uma fase e sai |
 | `--headless` | nada | Texto simples. Também liga quando a saída não é um terminal |
 | `--json` | nada | Um objeto JSON por linha no stdout, terminando com o [registro de resultado](#registro-de-resultado). Implica `--headless` |
@@ -67,15 +48,22 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`. O `tur
 | `--max-tokens <n>` | nada | O mesmo, em tokens, para agentes que não informam custo |
 | `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi` e `asa` são apelidos de `yoru`) |
 | `--host` | `sandbox.enabled` | Roda no host nesta execução |
-| `--detail` | nada | Mantida por compatibilidade; o setup sempre termina com uma revisão |
+| `--detail` | nada | Mantida por compatibilidade. O setup sempre termina com uma revisão |
 
-Códigos de saída: `0` quando a execução avançou ou terminou, `2` em uma parada no modo headless, diferente de zero em erro na verificação inicial.
+A flag `--permission` foi removida, e o Yokai a recusa como opção desconhecida. O agente sempre age sem pedir confirmação.
+
+| Código de saída | Significado |
+| --- | --- |
+| `0` | A execução avançou ou terminou |
+| `2` | Uma parada, no modo headless |
+| `141` | O leitor do stdout saiu, e a execução foi parada |
+| Outro valor diferente de zero | Um erro na verificação inicial |
 
 ## Registro de resultado
 
-Com `--json`, cada linha do stdout é um objeto JSON. A execução é a mesma do `--headless`. Só o formato do stdout muda.
+Com `--json`, cada linha do stdout é um objeto JSON. A execução é a mesma do `--headless`, e só o formato do stdout muda. O stderr e os códigos de saída continuam iguais.
 
-As linhas de progresso têm a forma `{"type":"text","text":"…"}`. Elas trazem o mesmo texto do `--headless`. Um objeto pode ter parte de uma linha ou várias linhas.
+As linhas de progresso têm a forma `{"type":"text","text":"…"}` e trazem o mesmo texto do `--headless`. Um objeto pode ter parte de uma linha ou várias linhas.
 
 A última linha é o registro de resultado:
 
@@ -90,9 +78,9 @@ A última linha é o registro de resultado:
 | `phase` | A fase em andamento, quando havia uma |
 | `reason` | A frase para uma pessoa ler, só em uma parada. O texto pode mudar. O código não muda |
 
-- O stderr e os códigos de saída são os mesmos de uma execução sem `--json`. Toda parada sai com `2`.
-- Uma execução que não conseguiu começar não imprime registro. Sem registro, nenhuma fase rodou.
-- O `yokai turn` ignora o `--json`.
+Uma execução que não conseguiu começar não imprime registro, então sem registro nenhuma fase rodou. O `yokai turn` ignora o `--json`.
+
+### Códigos de parada
 
 | Código da parada | A execução parou porque |
 | --- | --- |
@@ -110,37 +98,53 @@ A última linha é o registro de resultado:
 | `turn-failed` | Um turno do agente falhou ou estourou o tempo |
 | `aborted` | O turno foi cancelado |
 
-Um código publicado mantém o significado. Códigos novos podem aparecer. Trate um código desconhecido como "pergunte a uma pessoa".
+Um código publicado mantém o significado. Códigos novos podem aparecer, então trate um código desconhecido como "pergunte a uma pessoa".
 
-[Deixar um agente cuidar das paradas](/docs/yokai/steer) mostra o que um agente faz em cada código. [Diagnóstico da execução](/docs/yokai/troubleshooting#códigos-de-parada) mostra o que conferir.
+[Problemas na execução](/docs/yokai/troubleshooting#códigos-de-parada) mostra o que conferir em cada código, e [Conduzir com um agente](/docs/yokai/steer) mostra o que um agente faz.
 
-A flag `--permission` foi removida: o agente sempre age sem pedir confirmação. Tire a flag dos scripts; o Yokai a recusa como opção desconhecida. Veja [Segurança e privacidade](/docs/koi/security).
+## Um turno fora de uma execução
 
-Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira o lançador e inicia um `yokai` interno na VM com `YOKAI_SANDBOX_INNER=1`.
+`yokai turn <agent> [prompt]` envia um prompt a um agente em uma sessão nova e mostra o que ele faz. [Delegar a outro agente](/guias/another-agent) mostra como usar.
+
+| Forma ou flag | O que faz |
+| --- | --- |
+| `<agent>` | Um nome verificado ou um id do registry instalado (`koi agents list`). `--agent` não é aceito |
+| `[prompt]` | O prompt. Sem ele, ou com `-`, o prompt vem do stdin |
+| `--list` | Mostra os agentes e se cada um está instalado. Não inicia nenhum agente |
+| `--list <agent>` | Inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*` |
+| `--wait-for <arquivo>` | Mantém o agente aberto depois do turno até o arquivo existir. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. O stderr avisa uma vez que está esperando |
+| `--wait-timeout <segundos>` | Limita a espera do `--wait-for` a partir do fim do turno. Padrão `300` |
+| `--repo`, `--model`, `--effort` | As únicas opções globais que valem |
+
+Ele roda sempre no host. O stdout usa as mesmas linhas do `--headless`, e o stderr recebe uma linha de fechamento.
+
+| Código de saída | Significado |
+| --- | --- |
+| `0` | O agente encerrou o turno |
+| `1` | O turno falhou: agente não instalado, sem login, caiu ou estourou o tempo |
+| `2` | O agente parou antes (limite de tokens ou de requisições, recusa), ou o arquivo do `--wait-for` não apareceu. O trabalho pode estar parcial |
+| `141` | O leitor do stdout saiu. O turno foi cancelado |
 
 ## Variáveis de ambiente
 
 | Variável | Para que serve |
 | --- | --- |
-| `YOKAI_THEME` | Tema inicial do cockpit |
+| `YOKAI_THEME` | O tema inicial do cockpit |
 | `YOKAI_REDUCED_MOTION` | `1` deixa a animação do setup parada |
-| `YOKAI_SANDBOX_INNER` | Definida no supervisor dentro da sandbox; impede que ele abra outra sandbox ou o setup |
-| `KOI_AGENTS_DIR` | Onde o `koi agents install` coloca os agentes e onde o Yokai procura por eles; padrão `$XDG_DATA_HOME/koi/agents` ou `~/.local/share/koi/agents` |
-| `KOI_DATA_DIR` | Onde o lançador da sandbox guarda os binários Linux; padrão `~/.local/share/koi` |
-| `KOI_AGENTS_DIR` | Onde `koi agents install` coloca os agentes e onde o Yokai os procura; padrão `$XDG_DATA_HOME/koi/agents` ou `~/.local/share/koi/agents` |
-| `YOKAI_LINUX_BINARY` | Caminho para um `yokai` para Linux usado na sandbox; tem prioridade sobre as cópias guardadas e baixadas |
-| `KOI_LINUX_BUILD_BACKEND` | Backend que `scripts/build-linux-artifacts.sh` usa em um clone do koi: `docker`, `sbx` ou `container`; não é o backend de sandbox do projeto, que é `sandbox.backend` em `.koi/yokai.yml` |
-| `ANTHROPIC_API_KEY` | Chave opcional do Claude Code; o `doctor` avisa quando não está definida, mas `claude auth login` também funciona |
-| `CODEX_API_KEY`, `OPENAI_API_KEY` | Chaves do Codex; `CODEX_API_KEY` tem prioridade |
-| `NO_BROWSER` | `1` esconde o login do Codex pelo navegador, útil em sandbox |
+| `YOKAI_SANDBOX_INNER` | Definida no supervisor dentro da sandbox. Impede que esse processo abra outra sandbox ou o setup |
+| `YOKAI_LINUX_BINARY` | O caminho de um `yokai` Linux para a sandbox. Vence as cópias em cache e baixadas |
+| `KOI_DATA_DIR` | Onde o lançador da sandbox guarda os binários Linux. O padrão é `~/.local/share/koi` |
+| `KOI_AGENTS_DIR` | Onde o `koi agents install` põe os agentes e onde o Yokai os procura. O padrão é `$XDG_DATA_HOME/koi/agents` ou `~/.local/share/koi/agents` |
+| `KOI_LINUX_BUILD_BACKEND` | O backend que o `scripts/build-linux-artifacts.sh` usa em um clone do koi: `docker`, `sbx` ou `container`. Não é o backend de sandbox do projeto, que é `sandbox.backend` |
+| `ANTHROPIC_API_KEY` | Uma chave opcional do Claude Code. O `doctor` avisa quando ela não está definida, mas o `claude auth login` também funciona |
+| `CODEX_API_KEY`, `OPENAI_API_KEY` | Chaves do Codex. A `CODEX_API_KEY` vence |
+| `NO_BROWSER` | `1` esconde o login do Codex pelo navegador, o que ajuda em uma sandbox |
 
 ## Login dos agentes
 
-O Yokai não tem login próprio: as credenciais ficam em cada agente. Faça login antes de uma execução sem supervisão, porque uma execução sem credenciais falha logo, em vez de travar.
+O Yokai não tem login próprio, porque as credenciais ficam em cada agente. Faça login antes de uma execução sem ninguém olhando: uma execução sem credenciais falha logo, em vez de travar.
 
-[Configurar o agente](/docs/koi/agents) mostra a instalação e o login de cada agente. [Registry de agentes](/docs/koi/agent-registry) explica de onde vem o binário ACP que o Yokai inicia.
-
-O Gemini CLI e arquivos de política não são aceitos.
+[Configurar o agente](/docs/koi/agents) mostra a instalação e o login de cada agente. O Gemini CLI e os arquivos de política não são aceitos.
 
 ## Rodar a partir de um clone do koi
 

@@ -1,0 +1,175 @@
+---
+title: "A whole Junji run"
+description: "Eight cards, one change: take a small idea to a closed run, using only Junji in your agent's chat. About an hour, most of it spent answering questions and reading results."
+order: 30
+kind: tutorial
+---
+
+Every Junji verb is a card. In this guide you play eight of the twelve, in the order a typical run uses them, on a real change in a repository you know. You will not need Yokai.
+
+To play, you need:
+
+- The Junji skill installed in your coding agent. See [Install](/en/docs/koi/install).
+- A Git repository with a clean working tree and a test command that passes today.
+- A change that fits in two or three phases. A new option, a new field in an API response, or a simple page all work well.
+
+The examples use one change: adding a `/health` endpoint that returns the app version. Swap in your own change and your own words.
+
+<figure class="harvest-figure">
+<figcaption>The three rounds</figcaption>
+<ol class="harvest-path">
+<li><strong>Agree</strong><span>With <code>begin</code>, <code>plan</code>, and <code>refine</code>, you and the agent settle what changes and in how many phases.</span></li>
+<li><strong>Run</strong><span>With <code>next</code>, <code>brief</code>, and <code>goal</code>, the phases become verified commits.</span></li>
+<li><strong>Close</strong><span>With <code>review</code> and <code>consolidate</code>, you review everything and keep the final document.</span></li>
+</ol>
+</figure>
+
+## 1. Survey the repository
+
+- [![](/art/verbs/begin-card.webp) begin · The opening card](/en/docs/junji/begin)
+
+Open your agent at the repository root and send:
+
+```text
+/junji begin
+```
+
+Junji creates `.koi/run/` and records what it found: languages, build and test commands, skills. It decides nothing yet.
+
+**Checkpoint:** open `.koi/run/CONTEXT.md`. Are the build and test commands the ones you use yourself? If one is wrong, tell the agent now, because every phase depends on them.
+
+## 2. Agree on the change
+
+- [![](/art/verbs/plan-card.webp) plan · The card that asks questions](/en/docs/junji/plan)
+
+Describe the change and how to tell it is done:
+
+```text
+/junji plan Add a /health endpoint that returns the app version. Done when GET /health answers 200 with {"version": "<version from package.json>"} and a test covers it.
+```
+
+Junji asks questions until no open question could change the implementation. Answer each one. If you do not know an answer yet, say so and ask to defer it.
+
+**Checkpoint:** there is a `.koi/run/PLAN.md` and a verification bar in `CONTEXT.md`. The bar is the list of commands every phase must pass.
+
+Read the bar closely. Junji never weakens it to get a pass, so a weak bar gives you weak phases.
+
+## 3. Split it into phases
+
+- [![](/art/verbs/refine-card.webp) refine · The card that builds the board](/en/docs/junji/refine)
+
+```text
+/junji refine
+```
+
+Junji splits the plan into phases and writes each one as a card in `.koi/run/BOARD.json`. A small change usually becomes two or three phases, such as "route and handler" and "test and docs".
+
+**Checkpoint:** every card title ends in something you can check. If a phase looks too large, ask Junji to split it.
+
+## 4. Run the first phase
+
+- [![](/art/verbs/next-card.webp) next · The card you play most](/en/docs/junji/next)
+
+```text
+/junji next
+```
+
+One call runs one phase: Junji plans it, implements it, runs every command in the bar, and commits. It never starts the following phase.
+
+Check the result:
+
+```bash
+git log -1 --stat
+cat .koi/run/BOARD.json
+```
+
+**Checkpoint:** the first card shows `"status": "done"` with a short outcome, and `nextAction` is `/junji next`.
+
+<details>
+<summary>A command in the bar failed?</summary>
+
+Nothing was committed and the phase stays `building`. Fix the cause in the same chat, or run `/junji next` again.
+
+</details>
+
+## 5. See what works so far
+
+- [![](/art/verbs/brief-card.webp) brief · The card that only answers](/en/docs/junji/brief)
+
+```text
+/junji brief
+```
+
+Junji answers in the chat with three blocks: what the product does now, the commands to try it, and what still needs a human look. It writes nothing.
+
+**Checkpoint:** run the commands it lists and try the change yourself.
+
+**Challenge:** send `brief` in a new chat. The answer is the same, because it comes from the files and not from the conversation.
+
+## 6. Let the rest run
+
+- [![](/art/verbs/goal-card.webp) goal · The autopilot card](/en/docs/junji/goal)
+
+Did the first phase turn out as you expected? Let the others run on their own:
+
+```text
+/junji goal
+```
+
+The agent runs each remaining phase in a new subagent. It stops and shows why when a check fails, when a phase is gated, or when the board is finished.
+
+<details>
+<summary>goal said your agent cannot do it?</summary>
+
+`goal` needs long-running goals and subagents. Without them, send `/junji next` once per phase. The result is the same.
+
+</details>
+
+## 7. Review the whole branch
+
+- [![](/art/verbs/review-card.webp) review · The second-look card](/en/docs/junji/review)
+
+With every phase committed, ask for a review against your main branch:
+
+```text
+/junji review --base main
+```
+
+Junji compares the branch with the plan and writes a note in `.koi/run/reviews/`. Required fixes become new phases on the board.
+
+**Checkpoint:** read the verdict. If it is Request changes, run `/junji next` or `/junji goal` until those phases are done.
+
+## 8. Close the run
+
+- [![](/art/verbs/consolidate-card.webp) consolidate · The final card](/en/docs/junji/consolidate)
+
+Try the change one last time. When you accept the result:
+
+```text
+/junji consolidate
+```
+
+Junji shows the document it will save in your repository's specs folder. Read it and confirm.
+
+**Checkpoint:** the last commit adds one new document and removes `.koi/run/`. The phase records stay in Git history.
+
+## The scoreboard
+
+| Card | What it left in the repository |
+| --- | --- |
+| `begin` | The `.koi/run/` folder and the project facts in `CONTEXT.md` |
+| `plan` | `PLAN.md` and the verification bar |
+| `refine` | The phases in `BOARD.json` |
+| `next` | One verified commit |
+| `brief` | Nothing, because it only answers in the chat |
+| `goal` | One commit per remaining phase |
+| `review` | A note in `.koi/run/reviews/` |
+| `consolidate` | The final document, without `.koi/run/` |
+
+The plan, the checks, and every result stayed in the repository the whole time. That is why you could have stopped after any card and continued in a new chat.
+
+For your next game:
+
+- [Junji](/en/docs/junji) shows the four cards still in your hand: `research`, `design`, `grill`, and `iterate`.
+- [A project from scratch](/en/guides/new-project) starts from an empty repository and hands the phases to Yokai.
+- [Run on its own](/en/docs/koi/autonomous) runs phases in a terminal, on a server, or in CI.

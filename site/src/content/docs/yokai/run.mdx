@@ -1,7 +1,7 @@
 ---
 title: Run phases
 description: "Start a run with yokai or yokai --once, set limits so it can run unattended, continue after a stop, and read the ledger to see what happened."
-order: 30
+order: 60
 kind: how-to
 ---
 
@@ -14,81 +14,90 @@ yokai --once     # run one phase, then exit
 yokai            # run phases until a halt or the end of the board
 ```
 
-Without `--once`, Yokai keeps going on its own, phase after phase. You do not need to watch. When it needs you it stops and shows why. To run without the cockpit, on a server or in CI, add `--headless` or see [Run on its own](/en/docs/koi/autonomous).
+Without `--once`, Yokai goes from phase to phase on its own. When it needs you, it stops and shows why.
 
-When your tiers use different models, each unfinished card needs a reviewed tier. The gate needs a review that matches the current scripts. If either is missing, an interactive launch opens [setup](/en/docs/yokai/preparation); `--headless` stops with a message.
+<figure class="diagram" aria-labelledby="dg-run-caption">
+<figcaption id="dg-run-caption">Three ways a run pauses or ends</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-run-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-run-title dg-run-desc">
+<title id="dg-run-title">How a run pauses or ends</title>
+<desc id="dg-run-desc">A run in progress can become stopped, halted, or complete. A stopped run resumes with the r key. A halted run needs the cause fixed and a new launch. A complete run is closed with junji consolidate.</desc>
+<defs><marker id="dg-run-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box is-solid" x="200" y="16" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="40">Running</text>
+<path class="dg-line" d="M280 68V96H80V116" marker-end="url(#dg-run-head)"/>
+<path class="dg-line" d="M280 96V116" marker-end="url(#dg-run-head)"/>
+<path class="dg-line" d="M280 96H480V116" marker-end="url(#dg-run-head)"/>
+<rect class="dg-box" x="0" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="144">Stopped</text>
+<rect class="dg-box" x="200" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="144">Halted</text>
+<rect class="dg-box" x="400" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="144">Complete</text>
+<text class="dg-note" x="80" y="184">r resumes</text>
+<text class="dg-note" x="280" y="184">fix the cause, launch again</text>
+<text class="dg-note" x="480" y="184">/junji consolidate</text>
+</svg>
+</div>
+</figure>
 
-Yokai stops at a card with `"gated": true`. To authorize gated phases for this launch only:
+If the sensor review or a phase tier is missing, an interactive launch opens [setup](/en/docs/yokai/preparation). To run with no cockpit, on a server or in CI, add `--headless`. [Run on its own](/en/docs/koi/autonomous) covers that mode and its exit codes.
 
-```bash
-yokai --allow-gated
-```
+## Flags for one launch
 
-Standing overrides in `CONTEXT.md` still apply. Nothing you do in setup counts as that authorization.
+| Flag | What it does |
+| --- | --- |
+| `--allow-gated` | Authorizes gated phases for this launch. Without it, Yokai stops at a card with `"gated": true`. Nothing you do in setup counts as that authorization, and standing overrides in `CONTEXT.md` still apply |
+| `--max-iters 3` | Build iterations per phase. Overrides `build.max_iters` |
+| `--max-cost 5.00` | Stops before a turn once the run has spent $5 |
+| `--max-tokens 2000000` | The same, in tokens, for agents that report no cost |
+| `--agent claude --model opus --effort high` | Pins one candidate for every turn and skips the [tier lists](/en/docs/architecture/models) |
+| `--token-savings`, `--no-token-savings` | Turns [token savings](#sessions-and-token-savings) on or off for this launch |
 
-## Limits for one launch
+The cost and token ceilings exist only as flags. Before each turn, Yokai sums the ledger and halts if the ceiling is reached, so a turn already running can go past it. Leave both out for no ceiling.
 
-```bash
-yokai --max-iters 3        # Build iterations per phase
-yokai --max-cost 5.00      # stop before a turn once $5 is spent
-yokai --max-tokens 2000000 # the same, in tokens, when the agent reports no cost
-```
+The agent acts without asking for confirmation, and no setting changes that. The safety net is the gate and Git, so use a [sandbox](/en/docs/yokai/sandbox) or a throwaway branch if that worries you. [Security and privacy](/en/docs/koi/security) has the details.
 
-The cost and token ceilings exist only as flags. Before each turn Yokai sums the ledger and halts if the ceiling is reached. A turn already running can go past it. Leave both out for no ceiling.
+## Stop a run
 
-`--max-iters` overrides `build.max_iters` from the settings. Settings resolve as: built-in defaults, then `.koi/yokai.yml`, then `.koi/run/yokai.yml`, then flags.
+`x` in the cockpit stops the running phase. If the agent is in the middle of a turn, Yokai sends it `session/cancel` and shows `stopping…` for up to 11 seconds while the agent stops cleanly. The session is kept, so `r` continues it. Press `x` again to kill the agent at once.
 
-## Pin an agent for one launch
+Quitting works the same way: the cockpit stays open until the agent has stopped, and `q` again forces it.
 
-```bash
-yokai --agent claude --model opus --effort high
-```
+In headless mode, closing the output pipe (`yokai --headless | head`) stops the run in the same way. Yokai prints a note on stderr, waits up to 11 seconds for the agent, and exits with status 141.
 
-These flags build one candidate for every turn and skip the tier lists. Leave them out to use the [tiers](/en/docs/architecture/models).
+## After a stop
 
-## No permission prompts
+A run continues from the files on disk, so a stop loses nothing that was verified. There is no `--resume` flag: launching again is how a run continues.
 
-Be aware: the agent acts without asking for confirmation. Yokai is built for unattended runs, so the safety net is the gate and Git, not prompts. Use a [sandbox](/en/docs/architecture/sandbox) or a throwaway branch if that is a concern. Read-only turns (the judge, diagnosis) can only read, search and fetch.
+| What happened | What to do |
+| --- | --- |
+| You stopped a phase with `x` | Press `r` in the cockpit |
+| The run halted | Fix the cause and launch again. [Fix a run](/en/docs/koi/resume) walks through it |
+| The terminal closed or the machine restarted | Run `yokai` again in the same repository |
 
-There is no permission setting. If a script still passes `--permission`, remove the flag: Yokai no longer accepts it. A `permission:` key left in `yokai.yml` is ignored with a warning and dropped the next time setup saves. See [Security and privacy](/en/docs/koi/security).
+Yokai reads the card status to find its place: a `building` card continues in Build, and a `sealing` card continues in Seal. An interrupted agent turn can reattach to its session through `.koi/run/live-session.json`.
 
 ## How a turn can end
 
-Every agent turn ends with a stop reason. Yokai acts on it without asking ([ADR-0070](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0070-stop-reason-policy.md)):
+Every agent turn ends with a stop reason, and Yokai acts on it without asking.
 
 | Stop | What happens |
 | --- | --- |
 | Finished (`end_turn`) | The turn is done |
-| Output or request limit (`max_tokens`, `max_turn_requests`) | Yokai asks the agent to continue in the same session, at most twice. Still partial after that, the turn fails with the reason |
+| Output or request limit (`max_tokens`, `max_turn_requests`) | Yokai asks the agent to continue in the same session, at most twice. If the work is still partial, the turn fails with the reason |
 | Refusal | Yokai tries the next candidate in the band once, in a fresh session. A second refusal, or no other candidate, halts the run with the reason. No checks run and no repair is spent |
-| Cancelled | You stopped it. The run parks and `r` resumes |
-| Login needed | The run halts at once with the agent's login methods and how to log in. No retry and no walk to another agent |
-| Adapter missing, crashed at start, wrong protocol, timed out | The candidate is skipped with that reason and the next one runs |
+| Cancelled | You stopped it. The run parks, and `r` resumes |
+| Login needed | The run halts at once with the agent's login methods and how to log in. There is no retry and no move to another agent |
+| Adapter missing, crashed at start, wrong protocol, timed out | The candidate is skipped with that reason, and the next one runs |
 
 `.koi/run/sessions.jsonl` records each turn's stop reason and the session title the agent gave it.
 
-## Stop a run
-
-`x` in the cockpit stops the running phase. When the agent is mid-turn, Yokai sends it `session/cancel` and shows `stopping…` for up to 11 seconds while the agent stops cleanly; its session is kept, so `r` continues it. Press `x` again to kill the agent at once. Quitting works the same way: the cockpit stays open until the agent has stopped, and `q` again forces it ([ADR-0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md)).
-
-In headless mode, closing the output pipe (`yokai --headless | head`) stops the run the same way: Yokai prints a note on stderr, waits up to 11 seconds for the agent, then exits with status 141.
-
-## After a stop
-
-A run continues from the files on disk, so a stop loses nothing that was verified. If you stopped a phase with `x`, press `r` in the cockpit. After a halt, fix the cause and launch again. If you closed the terminal or the machine restarted, run `yokai` again in the same repository. It reads the card status: a `building` card continues in Build, a `sealing` card continues in Seal. An interrupted agent turn can reattach to its session through `.koi/run/live-session.json`.
-
-There is no `--resume` flag. Launching again is how a run continues. See [When a run stops](/en/docs/koi/resume).
-
 ## Sessions and token savings
 
-By default each agent turn gets a fresh session and reads what it needs from disk. With token savings, a phase keeps two sessions: one for planning, coding and sealing, one for reviews. The last screen of `yokai setup` asks whether to use it; the flags set it for one launch.
+By default each agent turn gets a fresh session and reads what it needs from disk. With token savings, a phase keeps two sessions: one for planning, coding, and sealing, and one for reviews. The last screen of `yokai setup` asks whether to use it.
 
-```bash
-yokai --token-savings      # this launch
-yokai --no-token-savings   # override a saved true
-```
-
-Token savings always runs the judge and forbids the agent from delegating to subagents. The next phase starts new sessions. See [Configure Yokai](/en/docs/yokai/configuration#token-savings).
+[Configure Yokai](/en/docs/yokai/configuration#token-savings) lists what the mode changes.
 
 ## Read what happened
 
@@ -98,16 +107,14 @@ Token savings always runs the judge and forbids the agent from delegating to sub
 {"phase":"P2","agent":"claude","model":"sonnet","session_id":"...","tokens":131526,"cost_usd":0.41,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"07fe780...","head_after":"7e534a0...","ended_at_unix":1790357649}
 ```
 
-Skip rows (`"kind": "skip"`) record a candidate that could not open a session; totals ignore them.
+Skip rows (`"kind": "skip"`) record a candidate that could not open a session, and totals ignore them.
 
 ```bash
 jq -r 'select(.kind != "skip") | "\(.phase) gate=\(.gate_passed) commit=\(.commit_made) $\(.cost_usd // 0)"' .koi/run/ledger.jsonl
 jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.jsonl
 ```
 
-`.koi/run/sessions.jsonl` has one row per agent turn, with the act, the iteration and the role. `consolidate` deletes both files; copy them first if you want them outside Git.
-
-In headless mode the exit code tells you the result: `0` when the run advanced or completed, `2` on a halt. Yokai sends no notifications; wire the exit code to your own alert if you want one ([recipes](/en/docs/koi/autonomous#recipes)).
+`.koi/run/sessions.jsonl` has one row per agent turn, with the act, the iteration, and the role. `consolidate` deletes both files, so copy them first if you want them outside Git.
 
 ## What can go wrong
 
@@ -115,10 +122,11 @@ In headless mode the exit code tells you the result: `0` when the run advanced o
 | --- | --- |
 | Preflight fails at launch | Run `yokai doctor --probe` |
 | Missing or incomplete phase assessment | Approve the tier and reason in `yokai setup` |
-| Halt at a gated phase | Expected. Review the phase, then use `--allow-gated` if you approve it |
-| `cost ceiling reached` | Raise or drop `--max-cost` / `--max-tokens` |
+| Halt at a gated phase | This is expected. Review the phase, then use `--allow-gated` if you approve it |
+| `cost ceiling reached` | Raise or drop `--max-cost` or `--max-tokens` |
 | `recovery did not resolve <phase> after 3 cycle(s)` | Read `.koi/run/saves/` and `FEEDBACK.md`, fix the plan or the code, and launch again |
 | Every candidate skipped | Fix the agent's login or quota, or wait `retry_after_secs` (3600 by default) |
-| Gate red on every phase | Run each sensor by hand; see [Sensors](/en/docs/yokai/sensors) |
+| Gate red on every phase | Run each sensor by hand. See [Sensors](/en/docs/yokai/sensors) |
+| A script fails on `--permission` | The flag was removed, and Yokai rejects it as an unknown option. Delete it from your scripts |
 
-More in [Run troubleshooting](/en/docs/yokai/troubleshooting).
+[Run problems](/en/docs/yokai/troubleshooting) has every message.

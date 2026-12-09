@@ -46,13 +46,14 @@ export default function NavDrawer({
             <Drawer.Content>
               <Drawer.Title className="drawer-title">{label}</Drawer.Title>
               <nav aria-label={label}>
-                {items.map(({ key, href, content, hrefLang, lang, external }) => (
+                {items.map(({ key, href, content, hrefLang, lang, external, newTab }) => (
                   <a
                     key={key}
                     href={href}
                     hrefLang={hrefLang}
                     lang={lang}
-                    onClick={() => external || setShown(false)}
+                    onClick={() => (external && !newTab) || setShown(false)}
+                    {...(newTab && { target: "_blank", rel: "noopener noreferrer" })}
                   >
                     {content}
                   </a>

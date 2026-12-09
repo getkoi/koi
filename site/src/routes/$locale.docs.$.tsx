@@ -22,6 +22,11 @@ export const Route = createFileRoute("/$locale/docs/$")({
       id = params._splat;
     if (id === overviewTopic)
       throw redirect({ to: "/$locale/docs", params: { locale: lang } });
+    if (id?.startsWith("guides/"))
+      throw redirect({
+        to: "/$locale/guides/$",
+        params: { locale: lang, _splat: id.slice("guides/".length) },
+      });
     const topic = catalog[lang].find((t) => t.id === id);
     if (!topic) throw notFound();
     const card = portraitOf(topic.id);
