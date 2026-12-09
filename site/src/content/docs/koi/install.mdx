@@ -151,6 +151,13 @@ koi update
 - It does not touch agents. `koi agents update` updates the ones koi installed, and `koi doctor` says when one has a newer version.
 - While Koi is in alpha, beta or release candidate, it follows prereleases.
 
+`koi update` finds the release through GitHub's API. GitHub allows 60 requests an hour per IP address without a token, and a shared address (an office, a VPN, a carrier NAT) can use them up. To avoid that, do one of these before you update:
+
+- Install the [GitHub CLI](https://cli.github.com) and run `gh auth login`. `koi update` uses the token `gh` is logged in with.
+- Set `GITHUB_TOKEN` or `GH_TOKEN`. Either one wins over `gh`. The repository is public, so the token needs no scopes.
+
+Neither is required: without a token `koi update` still works until the address reaches the limit, and then it says so.
+
 `koi` and `yokai` mention a newer release at most once a day ("koi X available — run `koi update`"). They never update on their own, and stay quiet in CI, headless runs and the sandbox.
 
 ## Sandbox mode
@@ -191,6 +198,7 @@ Problems installing an agent or signing in to it are in [Set up an agent](/en/do
 | --- | --- | --- |
 | `koi: command not found` or `yokai: command not found` | The install directory is not on `PATH` | Add `~/.cargo/bin` (where the shell installer puts both) to `PATH`, or re-run the installer. `koi doctor` also flags an older copy earlier on `PATH` |
 | `koi doctor`: `yokai` differs from koi | The two binaries come from different releases | `koi update` installs the same release of both |
+| `koi update`: GitHub refused the release lookup | Without a token, GitHub's API allows 60 requests an hour per IP address, and a shared address (office, VPN, carrier NAT) uses them up | Log in with `gh auth login`, or set `GITHUB_TOKEN` or `GH_TOKEN`, then run `koi update` again. koi sends the token only to GitHub's API |
 | Doctor: `junji` skill not installed | The doctor did not find the skill in the agent's skill folders | Run `koi setup`. The `yokai` helper skill is optional |
 | `koi agents install` refuses a `uvx` agent | koi cannot check Python packages yet | Install the agent yourself and put its binary on `PATH` |
 | Doctor: `update available … koi agents update <name>` | The cached registry has a newer version than the one koi installed | Run `koi agents update <name>` when it suits you; a run never updates on its own |

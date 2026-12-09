@@ -148,6 +148,13 @@ O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para o
 - Ele não mexe nos agentes. O `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova.
 - Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões.
 
+O `koi update` encontra a versão pela API do GitHub. Sem token, o GitHub aceita 60 requisições por hora por endereço IP, e um endereço compartilhado (escritório, VPN, NAT da operadora) pode esgotar esse limite. Para evitar isso, faça uma destas coisas antes de atualizar:
+
+- Instale a [GitHub CLI](https://cli.github.com) e rode `gh auth login`. O `koi update` usa o token com que o `gh` está logado.
+- Defina `GITHUB_TOKEN` ou `GH_TOKEN`. Qualquer um dos dois tem prioridade sobre o `gh`. O repositório é público, então o token não precisa de escopos.
+
+Nenhuma das duas é obrigatória: sem token o `koi update` funciona até o endereço atingir o limite, e então avisa.
+
 O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
 
 ## Modo sandbox
@@ -188,6 +195,7 @@ Problemas para instalar o agente ou fazer login nele estão em [Configurar o age
 | --- | --- | --- |
 | `koi: command not found` ou `yokai: command not found` | A pasta de instalação não está no `PATH` | Adicione `~/.cargo/bin` (onde o instalador de shell coloca os dois) ao `PATH`, ou rode o instalador de novo. O `koi doctor` também aponta uma cópia antiga que vem antes no `PATH` |
 | `koi doctor`: `yokai` diferente do koi | Os dois binários vêm de releases diferentes | `koi update` instala a mesma release dos dois |
+| `koi update`: o GitHub recusou a consulta de releases | Sem token, a API do GitHub aceita 60 requisições por hora por endereço IP, e um endereço compartilhado (escritório, VPN, NAT da operadora) esgota esse limite | Entre com `gh auth login`, ou defina `GITHUB_TOKEN` ou `GH_TOKEN`, e rode `koi update` de novo. O koi envia o token só para a API do GitHub |
 | Doctor: skill `junji` não instalada | O doctor não achou a skill nas pastas de skills do agente | Rode `koi setup`. A skill auxiliar `yokai` é opcional |
 | O `koi agents install` recusa um agente `uvx` | O koi ainda não consegue conferir pacotes Python | Instale o agente você mesmo e coloque o binário dele no `PATH` |
 | Doctor: `update available … koi agents update <nome>` | O registry em cache tem uma versão mais nova que a instalada pelo koi | Rode `koi agents update <nome>` quando quiser. Uma execução nunca atualiza sozinha |

@@ -7,10 +7,11 @@ mod screen;
 use crate::progress::{Mark, Outcome, Progress};
 use crate::VERSION;
 use anyhow::{bail, Context, Result};
-use axoupdater::{AxoUpdater, UpdateRequest};
+use axoupdater::{AxoUpdater, AxoupdateError, UpdateRequest};
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::OnceLock;
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
@@ -28,11 +29,70 @@ fn updater(app: &str) -> Result<AxoUpdater> {
     updater.load_receipt().with_context(|| {
         format!("no install receipt for {app}; it was not installed by the koi release installer")
     })?;
-    if let Ok(token) = std::env::var("GITHUB_TOKEN") {
-        updater.set_github_token(&token);
+    if let Some(token) = github_token() {
+        updater.set_github_token(token);
     }
     updater.disable_installer_output();
     Ok(updater)
+}
+
+/// The token for GitHub's release API. Without one GitHub allows 60 requests an hour per IP
+/// address, which a shared address (an office, a VPN, a carrier NAT) uses up for everyone on it.
+fn github_token() -> Option<&'static str> {
+    static TOKEN: OnceLock<Option<String>> = OnceLock::new();
+    TOKEN
+        .get_or_init(|| token_from(|name| std::env::var(name).ok(), gh_token))
+        .as_deref()
+}
+
+/// `GITHUB_TOKEN`, else `GH_TOKEN`, else the token the GitHub CLI is logged in with.
+fn token_from(
+    env: impl Fn(&str) -> Option<String>,
+    gh: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let set = |token: Option<String>| {
+        token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+    };
+    ["GITHUB_TOKEN", "GH_TOKEN"]
+        .into_iter()
+        .find_map(|name| set(env(name)))
+        .or_else(|| set(gh()))
+}
+
+/// What `gh auth token` prints for github.com; `None` without gh or without a login.
+fn gh_token() -> Option<String> {
+    let output = Command::new("gh")
+        .args(["auth", "token", "--hostname", "github.com"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Says what to do when GitHub refused the release lookup for its rate limit.
+fn explain(error: AxoupdateError) -> anyhow::Error {
+    let limited = matches!(
+        &error,
+        AxoupdateError::Reqwest(e) if e.status().is_some_and(|s| matches!(s.as_u16(), 403 | 429))
+    );
+    let error = anyhow::Error::new(error);
+    if !limited {
+        return error;
+    }
+    error.context(if github_token().is_some() {
+        "GitHub refused the release lookup; its API rate limit for this token is used up. \
+         Try again later"
+    } else {
+        "GitHub refused the release lookup: without a token its API allows 60 requests an hour \
+         per IP address. Log in with `gh auth login` or set GITHUB_TOKEN, then run `koi update` \
+         again"
+    })
 }
 
 /// One thing the update moves, in the order it moves them.
@@ -101,7 +161,7 @@ impl Run {
         } else {
             UpdateRequest::Latest
         });
-        Ok(match koi.run_sync()? {
+        Ok(match koi.run_sync().map_err(explain)? {
             Some(result) => {
                 self.version = result.new_version.to_string();
                 self.prefix = Some(PathBuf::from(result.install_prefix.as_str()));
@@ -133,7 +193,7 @@ impl Run {
                 yokai
                     .configure_version_specifier(UpdateRequest::SpecificTag(format!("v{version}")));
                 yokai.always_update(current.is_none());
-                match yokai.run_sync()? {
+                match yokai.run_sync().map_err(explain)? {
                     Some(result) => said(
                         Mark::Done,
                         true,
@@ -282,6 +342,29 @@ pub fn run(args: &Args) -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_token_comes_from_the_environment_before_gh() {
+        let env = |set: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                set.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let gh = || Some("from-gh\n".to_string());
+        assert_eq!(
+            token_from(env(&[("GITHUB_TOKEN", "a"), ("GH_TOKEN", "b")]), gh).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            token_from(env(&[("GITHUB_TOKEN", " "), ("GH_TOKEN", "b")]), gh).as_deref(),
+            Some("b")
+        );
+        assert_eq!(token_from(env(&[]), gh).as_deref(), Some("from-gh"));
+        assert_eq!(token_from(env(&[]), || None), None);
+        assert_eq!(token_from(env(&[]), || Some("\n".into())), None);
+    }
 
     #[test]
     fn the_sync_report_becomes_one_line() {
