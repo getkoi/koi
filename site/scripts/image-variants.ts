@@ -46,6 +46,7 @@ const groups = [
   ...[
     ...(await originals("/blog/harvest-engineering", storyPlate)),
     ...(await originals("/blog/koi-paths", storyPlate)),
+    ...(await originals("/blog/not-a-hammer", storyPlate)),
   ].map((src) => ({ src, widths: variantWidths.story })),
   { src: "/authors/matheusps.webp", widths: [] as readonly number[] },
 ];

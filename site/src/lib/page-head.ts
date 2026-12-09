@@ -8,6 +8,7 @@ import {
   storyTitle,
   waysTitle,
   sensorsTitle,
+  hammerTitle,
   words,
   type Language,
   type Page,
@@ -22,12 +23,14 @@ const titles = {
     article: storyTitle,
     ways: waysTitle.pt,
     sensors: sensorsTitle.pt,
+    hammer: hammerTitle.pt,
   },
   en: {
     home: "Stop babysitting your agents and get your time back",
     article: storyTitle,
     ways: waysTitle.en,
     sensors: sensorsTitle.en,
+    hammer: hammerTitle.en,
   },
 };
 export const descriptions = {
@@ -38,6 +41,8 @@ export const descriptions = {
     stories: "Histórias de quem usa e constrói o Koi.",
     article:
       "Um método para trabalho longo com agentes de código: combine as provas antes, deixe as fases rodarem e volte para testar a entrega.",
+    hammer:
+      "O Koi é mais uma ferramenta na sua caixa, e não a única. Por que isso é de propósito e como escolher a peça que serve à tarefa.",
     sensors:
       "O que é um sensor, o que ele entrega e como usar sensores com o Koi.",
     ways: "Três rumos para o tempo que o Koi devolve: viver mais, produzir mais ou criar o que nunca coube.",
@@ -54,6 +59,8 @@ export const descriptions = {
       "Guides to follow from start to finish: the first run, a new project, a whole Junji run, handing a task to another agent, and migrating from the old CLI.",
     stories: "Stories from building and using Koi.",
     article: "A method for long work with coding agents: agree on the proofs first, let the phases run, and come back to test the result.",
+    hammer:
+      "Koi is one more tool in your box, not the only one. Why that is on purpose, and how to pick the piece that fits the job.",
     sensors:
       "What a sensor is, what it gives you, and how to use sensors with Koi.",
     ways: "Three things to do with the time Koi gives back: live more, do more, or build what never fit.",
@@ -72,11 +79,17 @@ export function pageHead(value: string, page: Page) {
       page === "home" ||
       page === "article" ||
       page === "ways" ||
-      page === "sensors"
+      page === "sensors" ||
+      page === "hammer"
         ? titles[l][page]
         : words[l][page],
     description = page === "home" ? intro[l] : descriptions[l][page];
-  if (page === "article" || page === "ways" || page === "sensors")
+  if (
+    page === "article" ||
+    page === "ways" ||
+    page === "sensors" ||
+    page === "hammer"
+  )
     return metadata(l, path, title, description, {
       type: "article",
       published: published[page],

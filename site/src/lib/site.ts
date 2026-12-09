@@ -78,6 +78,7 @@ export const published = {
   article: "2026-09-02",
   ways: "2026-12-03",
   sensors: "2026-12-07",
+  hammer: "2026-12-09",
 };
 type JsonLd = Record<string, unknown>;
 export type HeadExtras = {
@@ -225,6 +226,10 @@ export const structured = {
 
 export const storyTitle = "Harvest Engineering";
 export const waysTitle = { pt: "Os caminhos do Koi", en: "The Paths of Koi" };
+export const hammerTitle = {
+  pt: "O Koi não é o martelo para todos os seus pregos",
+  en: "Koi Is Not the Hammer for All Your Nails",
+};
 export const sensorsTitle = {
   pt: "Guias antes, sensores depois",
   en: "Guides before, sensors after",

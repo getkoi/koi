@@ -12,6 +12,7 @@ import {
   repo,
   storyTitle,
   waysTitle,
+  hammerTitle,
   sensorsTitle,
   words,
   type Language,
@@ -267,6 +268,7 @@ export function generateContent() {
   const storyHtml: Record<string, string> = {};
   const waysHtml: Record<string, string> = {};
   const sensorsHtml: Record<string, string> = {};
+  const hammerHtml: Record<string, string> = {};
   for (const l of langs) {
     const p = paths[l],
       starter =
@@ -331,6 +333,13 @@ export function generateContent() {
     storyHtml[l] = told(p.article, storyTitle, story);
     waysHtml[l] = told(p.ways, waysTitle[l], ways);
     sensorsHtml[l] = told(p.sensors, sensorsTitle[l], sensors);
+    hammerHtml[l] = told(
+      p.hammer,
+      hammerTitle[l],
+      l === "pt"
+        ? read("src/content/pt/not-a-hammer.md")
+        : matter(read("src/content/blog/not-a-hammer.mdx")).content,
+    );
     for (const page of ["pricing"] as const)
       search[l].push({
         u: p[page],
@@ -426,7 +435,7 @@ export function generateContent() {
       );
   json("catalog", catalog);
   for (const l of langs) json("search/" + l, search[l]);
-  json("stories", { storyHtml, waysHtml, sensorsHtml });
+  json("stories", { storyHtml, waysHtml, sensorsHtml, hammerHtml });
   write(
     "public/search.json",
     JSON.stringify(

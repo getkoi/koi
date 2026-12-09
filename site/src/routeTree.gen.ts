@@ -21,6 +21,7 @@ import { Route as LocaleStoriesIndexRouteImport } from './routes/$locale.stories
 import { Route as LocaleStoriesGuidesAndSensorsRouteImport } from './routes/$locale.stories.guides-and-sensors'
 import { Route as LocaleStoriesHarvestEngineeringRouteImport } from './routes/$locale.stories.harvest-engineering'
 import { Route as LocaleStoriesKoiPathsRouteImport } from './routes/$locale.stories.koi-paths'
+import { Route as LocaleStoriesNotAHammerRouteImport } from './routes/$locale.stories.not-a-hammer'
 
 const LocaleIndexRoute = LocaleIndexRouteImport.update({
   id: '/$locale/',
@@ -84,6 +85,11 @@ const LocaleStoriesKoiPathsRoute = LocaleStoriesKoiPathsRouteImport.update({
   path: '/$locale/stories/koi-paths',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LocaleStoriesNotAHammerRoute = LocaleStoriesNotAHammerRouteImport.update({
+  id: '/$locale/stories/not-a-hammer',
+  path: '/$locale/stories/not-a-hammer',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/$locale/pricing': typeof LocalePricingRoute
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/$locale/stories/guides-and-sensors': typeof LocaleStoriesGuidesAndSensorsRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
   '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
+  '/$locale/stories/not-a-hammer': typeof LocaleStoriesNotAHammerRoute
   '/$locale/docs/': typeof LocaleDocsIndexRoute
   '/$locale/guides/': typeof LocaleGuidesIndexRoute
   '/$locale/recipes/': typeof LocaleRecipesIndexRoute
@@ -108,6 +115,7 @@ export interface FileRoutesByTo {
   '/$locale/stories/guides-and-sensors': typeof LocaleStoriesGuidesAndSensorsRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
   '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
+  '/$locale/stories/not-a-hammer': typeof LocaleStoriesNotAHammerRoute
   '/$locale/docs': typeof LocaleDocsIndexRoute
   '/$locale/guides': typeof LocaleGuidesIndexRoute
   '/$locale/recipes': typeof LocaleRecipesIndexRoute
@@ -123,6 +131,7 @@ export interface FileRoutesById {
   '/$locale/stories/guides-and-sensors': typeof LocaleStoriesGuidesAndSensorsRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
   '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
+  '/$locale/stories/not-a-hammer': typeof LocaleStoriesNotAHammerRoute
   '/$locale/docs/': typeof LocaleDocsIndexRoute
   '/$locale/guides/': typeof LocaleGuidesIndexRoute
   '/$locale/recipes/': typeof LocaleRecipesIndexRoute
@@ -139,6 +148,7 @@ export interface FileRouteTypes {
     | '/$locale/stories/guides-and-sensors'
     | '/$locale/stories/harvest-engineering'
     | '/$locale/stories/koi-paths'
+    | '/$locale/stories/not-a-hammer'
     | '/$locale/docs/'
     | '/$locale/guides/'
     | '/$locale/recipes/'
@@ -153,6 +163,7 @@ export interface FileRouteTypes {
     | '/$locale/stories/guides-and-sensors'
     | '/$locale/stories/harvest-engineering'
     | '/$locale/stories/koi-paths'
+    | '/$locale/stories/not-a-hammer'
     | '/$locale/docs'
     | '/$locale/guides'
     | '/$locale/recipes'
@@ -167,6 +178,7 @@ export interface FileRouteTypes {
     | '/$locale/stories/guides-and-sensors'
     | '/$locale/stories/harvest-engineering'
     | '/$locale/stories/koi-paths'
+    | '/$locale/stories/not-a-hammer'
     | '/$locale/docs/'
     | '/$locale/guides/'
     | '/$locale/recipes/'
@@ -182,6 +194,7 @@ export interface RootRouteChildren {
   LocaleStoriesGuidesAndSensorsRoute: typeof LocaleStoriesGuidesAndSensorsRoute
   LocaleStoriesHarvestEngineeringRoute: typeof LocaleStoriesHarvestEngineeringRoute
   LocaleStoriesKoiPathsRoute: typeof LocaleStoriesKoiPathsRoute
+  LocaleStoriesNotAHammerRoute: typeof LocaleStoriesNotAHammerRoute
   LocaleDocsIndexRoute: typeof LocaleDocsIndexRoute
   LocaleGuidesIndexRoute: typeof LocaleGuidesIndexRoute
   LocaleRecipesIndexRoute: typeof LocaleRecipesIndexRoute
@@ -274,6 +287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleStoriesKoiPathsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$locale/stories/not-a-hammer': {
+      id: '/$locale/stories/not-a-hammer'
+      path: '/$locale/stories/not-a-hammer'
+      fullPath: '/$locale/stories/not-a-hammer'
+      preLoaderRoute: typeof LocaleStoriesNotAHammerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -286,6 +306,7 @@ const rootRouteChildren: RootRouteChildren = {
   LocaleStoriesGuidesAndSensorsRoute: LocaleStoriesGuidesAndSensorsRoute,
   LocaleStoriesHarvestEngineeringRoute: LocaleStoriesHarvestEngineeringRoute,
   LocaleStoriesKoiPathsRoute: LocaleStoriesKoiPathsRoute,
+  LocaleStoriesNotAHammerRoute: LocaleStoriesNotAHammerRoute,
   LocaleDocsIndexRoute: LocaleDocsIndexRoute,
   LocaleGuidesIndexRoute: LocaleGuidesIndexRoute,
   LocaleRecipesIndexRoute: LocaleRecipesIndexRoute,

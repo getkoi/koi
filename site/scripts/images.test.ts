@@ -18,7 +18,7 @@ test("every card has its widths and a placeholder", () => {
   }
 });
 
-test.each(["harvest-engineering", "koi-paths"])(
+test.each(["harvest-engineering", "koi-paths", "not-a-hammer"])(
   "every %s image has its widths and a placeholder",
   (story) => {
     const dir = `/blog/${story}/`;

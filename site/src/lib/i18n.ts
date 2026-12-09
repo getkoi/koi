@@ -22,6 +22,10 @@ export const translated = {
     pt: "/historias/guias-e-sensores",
     en: "/en/stories/guides-and-sensors",
   },
+  "/$locale/stories/not-a-hammer": {
+    pt: "/historias/nem-tudo-e-prego",
+    en: "/en/stories/not-a-hammer",
+  },
   "/$locale/recipes": { pt: "/receitas", en: "/en/recipes" },
   "/$locale/recipes/sandbox": {
     pt: "/receitas/sandbox",
@@ -37,6 +41,7 @@ export type Page =
   | "article"
   | "ways"
   | "sensors"
+  | "hammer"
   | "recipes"
   | "sandboxRecipes"
   | "pricing";
@@ -48,6 +53,7 @@ export const sections = {
   article: "/$locale/stories/harvest-engineering",
   ways: "/$locale/stories/koi-paths",
   sensors: "/$locale/stories/guides-and-sensors",
+  hammer: "/$locale/stories/not-a-hammer",
   recipes: "/$locale/recipes",
   sandboxRecipes: "/$locale/recipes/sandbox",
   pricing: "/$locale/pricing",
