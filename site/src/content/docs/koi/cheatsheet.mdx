@@ -5,74 +5,98 @@ order: 40
 kind: reference
 ---
 
+## The usual path
+
+```text
+/junji begin            # once per effort
+/junji plan <change>    # the plan and the checks
+/junji refine           # the phases on the board
+/junji next             # the first phase
+/junji goal             # the other phases
+/junji consolidate      # the final document
+```
+
+To run the phases outside the chat, replace `goal` with `yokai` in a terminal.
+
 ## koi, in your terminal
+
+| Command | What it does |
+| --- | --- |
+| `koi setup` | Picks the agents and installs Junji, the Yokai helper skill and Yokai |
+| `koi setup --yes` | The same with defaults and no questions. Use it in CI |
+| `koi doctor` | Checks versions, skills per agent and the PATH, and runs `yokai doctor` |
+| `koi update` | Updates koi and Yokai, then syncs the skills again |
+| `koi agents list` | Lists the ACP agents, verified or not, and where each one resolves |
+| `koi agents install claude` | Installs an agent from the ACP registry, with a checksum |
+| `koi agents update` | Updates the agents koi installed. It never runs during a run |
+| `koi agents remove claude` | Forgets an install and deletes its files |
+| `koi board status` | Prints, as JSON, the board's next action and selected phase |
+| `koi board move` | Advances one workflow step. When sealing, use `--outcome "…"` |
 
 [Install](/en/docs/koi/install) has the installer and the `koi setup` options.
 
-```bash
-koi setup                 # pick agents; installs junji, the yokai helper skill, yokai
-koi setup --yes           # same with defaults, no questions (CI)
-koi doctor                # versions, skills per agent, PATH, yokai doctor
-koi update                # newest koi + yokai, then re-sync the skills
-koi agents list           # ACP agents: verified, unverified, where each resolves
-koi agents install claude # install an agent from the ACP registry (checksummed)
-koi agents update         # update the agents koi installed (never during a run)
-koi agents remove claude  # forget an install and delete its files
-koi board status          # the board's next action and selected phase (JSON)
-koi board move            # one workflow step; --outcome "…" from sealing
-yokai doctor --probe      # also check the agent login
-```
-
 ## Junji, in your agent
 
-```text
-/junji begin                 create .koi/run/, survey the repository
-/junji research <question>   cited notes in .koi/run/researches/
-/junji design <task>         visual contract in .koi/run/DESIGN.md
-/junji plan <change>         PLAN.md (or --html for PLAN.html) and the verification bar
-/junji grill                 another round of questions on the plan
-/junji refine                phases as cards in BOARD.json
-/junji next                  run one phase; --subagent runs it in an isolated child
-/junji brief                 chat summary of what is done; writes nothing
-/junji goal --until P4       run phases one by one up to P4; --review, --allow-gated
-/junji review                review the branch; --base main; findings become phases
-/junji iterate <request>     add phases after all are done
-/junji consolidate           write the final document, remove .koi/run/
-```
+| Verb | What it does |
+| --- | --- |
+| `/junji begin` | Creates `.koi/run/` and surveys the repository |
+| `/junji research <question>` | Writes cited notes to `.koi/run/researches/` |
+| `/junji design <task>` | Writes the visual contract to `.koi/run/DESIGN.md` |
+| `/junji plan <change>` | Writes `PLAN.md` (or `PLAN.html`, with `--html`) and the verification bar |
+| `/junji grill` | Asks another round of questions on the plan |
+| `/junji refine` | Writes the phases as cards in `BOARD.json` |
+| `/junji next` | Runs one phase. With `--subagent`, it runs in an isolated child |
+| `/junji brief` | Summarizes in the chat what is done. It writes nothing |
+| `/junji goal --until P4` | Runs the phases one by one up to P4. Takes `--review` and `--allow-gated` |
+| `/junji review` | Reviews the branch, and the findings become phases. Takes `--base main` |
+| `/junji iterate <request>` | Adds phases after all are done |
+| `/junji consolidate` | Writes the final document and removes `.koi/run/` |
 
 `research`, `design`, `grill`, `brief` and `goal` never move `nextAction`.
 
 ## Yokai, in your terminal
 
-```bash
-yokai setup --once        # wizard, then run at most one phase
-yokai                     # run phases with saved settings
-yokai --once              # run one phase
-yokai --headless          # plain text output; exit 2 on a halt
-yokai --allow-gated       # authorize gated phases for this launch
-yokai --host              # ignore the sandbox for this launch
-yokai --max-cost 5        # stop before a turn once $5 is spent
-yokai doctor [--probe]    # read-only checks
-yokai migrate             # convert legacy config.yml and sandbox.yml
-yokai guidance sensors    # print the helper policy (also assess, sandbox, turn, steer)
-yokai turn codex "..."     # one agent turn outside a run
-yokai turn --list [agent] # agents, or one agent's models
-```
+| Command | What it does |
+| --- | --- |
+| `yokai setup --once` | Opens the wizard, then runs at most one phase |
+| `yokai` | Runs the phases with the saved settings |
+| `yokai --once` | Runs one phase, then exits |
+| `yokai --headless` | Replaces the cockpit with plain text. Exits `2` on a halt |
+| `yokai --json` | Writes one JSON object per line to stdout. Implies `--headless` |
+| `yokai --allow-gated` | Authorizes gated phases for this launch |
+| `yokai --host` | Ignores the sandbox for this launch |
+| `yokai --max-cost 5` | Halts before a turn once the run has spent $5 |
+| `yokai doctor` | Runs read-only checks. With `--probe`, it also checks the agent login |
+| `yokai migrate` | Converts legacy `config.yml` and `sandbox.yml` |
+| `yokai guidance sensors` | Prints the helper policy. Also takes `assess`, `sandbox`, `turn` and `steer` |
+| `yokai turn codex "..."` | Runs one agent turn outside a run |
+| `yokai turn --list [agent]` | Lists the agents, or one agent's models |
 
-In the cockpit: `w` cycles views, `x` stops, `r` resumes, `p` opens setup, `t` changes theme, `q` quits.
+In your agent's chat, `/yokai steer` has the agent run Yokai and [handle the halts](/en/docs/yokai/steer).
+
+### Cockpit keys
+
+| Key | Action |
+| --- | --- |
+| `w` | Cycles views |
+| `x` | Stops |
+| `r` | Resumes |
+| `p` | Opens setup |
+| `t` | Changes theme |
+| `q` | Quits |
 
 ## Files
 
 | File | Holds |
 | --- | --- |
 | `.koi/run/BOARD.json` | `nextAction` and the phase cards |
-| `.koi/run/CONTEXT.md` | Verification bar, locked decisions, standing overrides |
+| `.koi/run/CONTEXT.md` | Verification bar, locked decisions, and standing overrides |
 | `.koi/run/NOTES.md` | Carry-forward decisions |
 | `.koi/yokai.yml` | Yokai settings and gate review |
 | `.koi/run/yokai.yml` | Yokai settings for this effort only |
 | `.koi/sensors/*.sh` | Reviewed checks |
 
-Full details: [Yokai commands](/en/docs/yokai/cli), [Junji verbs](/en/docs/junji), [What lives in .koi/](/en/docs/architecture/files).
+Full details: [Yokai commands](/en/docs/yokai/cli), [Junji verbs](/en/docs/junji), [The repository is the memory](/en/docs/architecture/files).
 
 ## Cards to read next
 

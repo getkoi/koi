@@ -1,24 +1,51 @@
 ---
 title: "Tori, the connector"
-description: "How Yokai talks to your coding agent. Tori starts the agent's ACP program for each turn, speaks stable ACP v1 over stdio, answers its permission requests and keeps nothing but a session handle."
-order: 45
+description: "How Yokai talks to your coding agent. Tori starts the agent's ACP program for each turn, speaks stable ACP v1 over stdio, answers its permission requests, and keeps nothing but a session handle."
+order: 60
 kind: explanation
 ---
 
-## What Tori is
+Tori is the part of Yokai that talks to your coding agent. It is a Rust library inside the `yokai` binary and a client of the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). The supervisor decides what a turn should do. Tori runs the turn and reports what the agent did. It never decides whether the work is done, because [verification on disk](/en/docs/architecture/verification) does.
 
-Tori is the part of Yokai that talks to your coding agent. It is a Rust library inside the `yokai` binary and an ACP client: it speaks the [Agent Client Protocol](https://agentclientprotocol.com) with the agent over the agent process's standard input and output. The supervisor decides what a turn should do. Tori runs the turn and reports what the agent did. It never decides whether the work is done; [verification on disk](/en/docs/architecture/verification) does.
+<figure class="diagram" aria-labelledby="dg-turn-caption">
+<figcaption id="dg-turn-caption">One turn, from the supervisor to the agent</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-turn-caption">
+<svg viewBox="0 0 560 176" width="560" height="176" role="img" aria-labelledby="dg-turn-title dg-turn-desc">
+<title id="dg-turn-title">How a turn reaches the agent</title>
+<desc id="dg-turn-desc">The supervisor hands one turn to Tori. Tori speaks ACP version 1 over standard input and output with the ACP adapter, which it starts as one process per turn. The adapter drives the coding agent. Tori sends progress events back to the supervisor.</desc>
+<defs><marker id="dg-turn-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">Supervisor</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note" x="180" y="8">one turn</text>
+<rect class="dg-box is-solid" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="48">Tori</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note" x="380" y="8">ACP v1, stdio</text>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">ACP adapter</text>
+<path class="dg-line" d="M480 76V116" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note is-end" x="468" y="96">one process per turn</text>
+<rect class="dg-box" x="400" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="144">Coding agent</text>
+<path class="dg-line is-dashed" d="M280 76V144H80V76" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note" x="180" y="160">progress events</text>
+</svg>
+</div>
+</figure>
 
-Two words keep the pieces apart ([Driver vocabulary](/en/docs/yokai/glossary)):
+Two words keep the pieces apart:
 
-- The **connector** is Tori, on Yokai's side. It runs one turn and streams progress back.
-- The **ACP adapter** is on the agent's side: the program that makes the agent speak ACP. Cursor and OpenCode serve ACP themselves (`cursor-agent acp`, `opencode acp`). Claude Code and Codex need a separate adapter (`claude-agent-acp`, `codex-acp`). Antigravity's comes from the ACP registry.
+| Word | Side | What it is |
+| --- | --- | --- |
+| Connector | Yokai | Tori. It runs one turn and streams progress back |
+| ACP adapter | The agent | The program that makes the agent speak ACP. Cursor and OpenCode serve ACP themselves (`cursor-agent acp`, `opencode acp`). Claude Code and Codex need a separate adapter (`claude-agent-acp`, `codex-acp`). Antigravity's comes from the ACP registry |
 
-Tori starts one adapter process per turn and shuts it down when the turn ends. Nothing keeps running between turns. A later turn continues a conversation by reattaching to its session, not by reusing the process.
+Tori starts one adapter process per turn and shuts it down when the turn ends, so nothing keeps running between turns. A later turn continues a conversation by reattaching to its session, not by reusing the process.
 
 ## How a turn runs
 
-1. **Resolve the launch.** Yokai tells Tori what to start for the agent name: the agent's own ACP binary on your `PATH`, else the version you installed with `koi agents install`. With neither, the turn fails at once with "not installed" and the install command. Tori checks the launch (an absolute program, at most 64 arguments) and never looks anything up, downloads or installs. See [Agent registry](/en/docs/koi/agent-registry).
+1. **Resolve the launch.** Yokai tells Tori what to start for the agent name: the agent's own ACP binary on your `PATH`, else the version you installed with `koi agents install`. With neither, the turn fails at once with "not installed" and the install command. Tori checks the launch (an absolute program, at most 64 arguments) and never looks anything up, downloads or installs. See [Where Yokai finds the agent](/en/docs/koi/agents#where-yokai-finds-the-agent).
 2. **Start the process.** Tori spawns the program directly, without a shell, as its own process group. The process inherits your environment untouched. Its working directory is not changed (the ACP SDK offers no way to set it); the agent gets the repository as the session's `cwd` instead.
 3. **Initialize.** Tori sends `initialize` with protocol version 1 and its `clientInfo` (`tori`, its version, "Tori (koi)"), and advertises one client capability, `subagents`. An agent that answers with another version is refused: "the agent speaks ACP protocol version N; Tori supports version 1". Tori notes the login methods the agent lists. If the adapter exits before it answers, the turn fails as "exited during startup", with the last lines of its error output.
 4. **Open the session.** When there is a session to reattach (an interrupted turn of the same agent and role, a continuation after a partial stop, or a token-savings lane), Tori tries `session/resume` if the agent offers it, else `session/load`, and opens a new session with `session/new` if neither works. A load replays the old conversation; Tori keeps the replay out of the stream. A login error during resume or load is reported as such, not hidden behind a new session. Yokai's session handle gets the session id as soon as it exists.
@@ -40,6 +67,33 @@ A turn stops early when Yokai cancels it (you pressed `x`, quit, or closed the h
 - The process shutdown then gets 4 more seconds. If the agent is still there, Tori drops the connection, which kills the whole process group. The worst case is about 9 seconds after the stop began.
 
 A stopped turn counts as failed, so its session handle is kept and the next launch can reattach. If the agent ends the turn with `end_turn` before the cancel lands, the turn counts as done. Yokai waits up to 11 seconds for all of this, and a second abort kills the agent at once ([Stop a run](/en/docs/yokai/run#stop-a-run)).
+
+## Permissions
+
+The agent asks before some tool calls (`session/request_permission`). Tori answers at once, from the turn's role:
+
+- Roles that write (plan, coder, seal, repair, fix) approve everything.
+- Read-only roles (the judge, recovery's diagnosis, setup's proposal jobs) approve reads, searches and fetches, and reject the rest.
+
+Tori picks the one-time choice ("allow once", "reject once") over the permanent one, so an unattended run never leaves a standing grant in the agent's settings. There is no option to change any of this. Tori can only answer the requests the agent sends: which tool calls need one is up to the agent and its own configuration. See [Security and privacy](/en/docs/koi/security).
+
+## What Tori keeps and emits
+
+- **On disk, only the session handle.** `.koi/run/live-session.json` (or a token-savings lane's handle under `.koi/run/session-reuse/`) holds the session id, the agent and the role. On macOS and Linux only your user can read it. It is deleted when a turn finishes without error (a token-savings lane keeps its handle on purpose), and setup keeps it out of commits. The run's records are Yokai's, not Tori's: `sessions.jsonl` keeps each turn's stop reason and session title, without control sequences.
+- **In memory, bounded.** The last 200 lines of the adapter's error output (512 bytes each; the last 12 are shown when a turn fails), and the events on their way to the screen: a diff keeps at most 8 KiB and 200 lines per side, tool output 4 KiB, one tool-call event 32 KiB. When the screen falls behind, at most 32 tool calls wait, merged by id. The agent never waits for the screen.
+- **Sanitized, not filtered.** Everything Tori emits loses terminal control sequences before anything is cut. Tori does not filter or mask secrets in what the agent says.
+
+[Security and privacy](/en/docs/koi/security) lists what is stripped and what is not.
+
+## Left out, and why
+
+**Files and terminals (`fs/*`, `terminal/*`).** With these, the agent asks the client to read or write a file, or to run a command in a terminal the client owns. They exist for editors, which have unsaved buffers the agent should see and terminal panels you watch. Tori has neither. Offering them would not confine the agent: it keeps its own tools and can still read, write and run commands. And restricting those requests would only get in the way of work you authorised when you started the run. So the agent works in the repository with its own tools.
+
+**Elicitation.** It lets the agent ask you a question in the middle of a turn. An unattended run has nobody to answer.
+
+**Authentication.** Tori never logs in for the agent: it does not call `authenticate` and does not run a login command. When the agent needs a login, the run halts with the agent's login methods and how to sign in, for example `claude auth login` ([Agent login](/en/docs/yokai/cli#agent-login)).
+
+**Not built yet.** Compaction, passing MCP servers to the agent and keeping one adapter process across turns. Each would need its own decision record.
 
 ## Protocol coverage
 
@@ -93,40 +147,6 @@ Tori speaks stable ACP v1 and enables no unstable feature. Supported means Tori 
 
 When the agent sends a request Tori does not offer, the SDK answers it with the JSON-RPC error "method not found" and the turn goes on.
 
-## Left out, and why
-
-**Files and terminals (`fs/*`, `terminal/*`).** With these, the agent asks the client to read or write a file, or to run a command in a terminal the client owns. They exist for editors, which have unsaved buffers the agent should see and terminal panels you watch. Tori has neither. Offering them would not confine the agent: it keeps its own tools and can still read, write and run commands. And restricting those requests would only get in the way of work you authorised when you started the run. So the agent works in the repository with its own tools.
-
-**Elicitation.** It lets the agent ask you a question in the middle of a turn. An unattended run has nobody to answer.
-
-**Authentication.** Tori never logs in for the agent: it does not call `authenticate` and does not run a login command. When the agent needs a login, the run halts with the agent's login methods and how to sign in, for example `claude auth login` ([Agent login](/en/docs/yokai/cli#agent-login)).
-
-**Not built yet.** Compaction, passing MCP servers to the agent and keeping one adapter process across turns. Each would need its own decision record.
-
-## Permissions
-
-The agent asks before some tool calls (`session/request_permission`). Tori answers at once, from the turn's role:
-
-- Roles that write (plan, coder, seal, repair, fix) approve everything.
-- Read-only roles (the judge, recovery's diagnosis, setup's proposal jobs) approve reads, searches and fetches, and reject the rest.
-
-Tori picks the one-time choice ("allow once", "reject once") over the permanent one, so an unattended run never leaves a standing grant in the agent's settings. There is no option to change any of this. Tori can only answer the requests the agent sends: which tool calls need one is up to the agent and its own configuration. See [Security and privacy](/en/docs/koi/security).
-
-## What Tori keeps and emits
-
-- **On disk, only the session handle.** `.koi/run/live-session.json` (or a token-savings lane's handle under `.koi/run/session-reuse/`) holds the session id, the agent and the role. On macOS and Linux only your user can read it. It is deleted when a turn finishes without error (a token-savings lane keeps its handle on purpose), and setup keeps it out of commits. The run's records are Yokai's, not Tori's: `sessions.jsonl` keeps each turn's stop reason and session title, without control sequences.
-- **In memory, bounded.** The last 200 lines of the adapter's error output (512 bytes each; the last 12 are shown when a turn fails), and the events on their way to the screen: a diff keeps at most 8 KiB and 200 lines per side, tool output 4 KiB, one tool-call event 32 KiB. When the screen falls behind, at most 32 tool calls wait, merged by id. The agent never waits for the screen.
-- **Sanitized, not filtered.** Everything Tori emits loses terminal control sequences before anything is cut. Tori does not filter or mask secrets in what the agent says.
-
-[Security and privacy](/en/docs/koi/security) lists what is stripped and what is not.
-
 ## Versions
 
 Tori follows the newest major release of the ACP Rust SDK (`agent-client-protocol` 5.6.1 today) and stays on stable protocol v1, with no unstable feature ([ADR-0067](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md)). A new SDK major is adopted when it is released. A new protocol version or an unstable feature is adopted only once it is stable and Tori needs it, with its own decision record. An agent that only speaks another version is refused at `initialize`.
-
-## Related pages
-
-- [Agent registry](/en/docs/koi/agent-registry): where the agent program comes from, and `koi agents`.
-- [Security and privacy](/en/docs/koi/security): what the agent may do, and what is stripped.
-- [Cockpit and headless](/en/docs/architecture/interfaces): how Tori's events are shown.
-- [Yokai decisions](/en/docs/yokai/decisions): ADR-0066 to ADR-0073 record Tori's behaviour.

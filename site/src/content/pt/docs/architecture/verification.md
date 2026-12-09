@@ -1,19 +1,21 @@
 # Verificação no disco
 
-Um agente pode dizer que uma fase terminou quando ela não terminou. O Koi decide com comandos que saem com 0 ou não, um commit que existe ou não e um cartão no quadro que diz done ou não.
+Um agente pode dizer que uma fase terminou sem ter terminado. O Koi decide com comandos que saem com 0 ou não, um commit que existe ou não, e um cartão do quadro que diz done ou não.
 
-## Por que não confiar no agente
-
-Agentes relatam sucessos que não tiveram. Pulam um teste que falha, esquecem o commit ou dizem "todas as verificações passam" depois de rodar metade delas. O Koi não discute o relato. Ele olha o repositório.
+Agentes relatam sucessos que não alcançaram. Eles pulam um teste que falha, esquecem de fazer commit ou dizem "todas as verificações passam" depois de rodar metade delas. O Koi não discute com o relato. Ele olha o repositório.
 
 O Junji e o Yokai conferem a mesma barra de jeitos diferentes.
 
-- O `next` do Junji roda cada comando listado em `CONTEXT.md › Verification bar`, na pasta indicada ali. Todos precisam sair com 0. Se um falha, a fase fica aberta. A barra nunca é afrouxada para passar.
-- O Yokai transforma essa barra em scripts de sensor que uma pessoa revisa uma vez. Depois ele mesmo os roda após cada turno do coder e de novo após o Seal. Ele nunca pergunta ao agente se as verificações passaram.
+| | Como confere |
+| --- | --- |
+| Junji | O `next` roda cada comando de `CONTEXT.md › Verification bar`, na pasta indicada ali. Todo comando precisa sair com 0, ou a fase continua aberta |
+| Yokai | Transforma a barra em scripts de sensor que uma pessoa revisa uma vez. Ele mesmo roda os scripts depois de cada turno do coder e de novo depois do Seal, e nunca pergunta ao agente se passaram |
+
+Nenhuma das duas ferramentas afrouxa a barra para conseguir passar.
 
 ## A barra de verificação
 
-`/junji plan` grava a barra em `.koi/run/CONTEXT.md`. No Daylist, ela fica assim:
+O `/junji plan` grava a barra no `.koi/run/CONTEXT.md`. No Daylist, ela fica assim:
 
 ```text
 ## Verification bar
@@ -24,28 +26,28 @@ Run from the repository root. Every command must exit 0.
 - npm run build
 ```
 
-Essa é a definição de pronto do método para toda fase. O Junji não precisa de mais nada. Os scripts de sensor são opcionais quando você trabalha só com o Junji.
+Essa é a definição de pronto de toda fase. O Junji não precisa de mais nada, então os scripts de sensor são opcionais quando você trabalha só com o Junji.
 
 ## Sensores e o gate
 
-Um sensor é um script de shell em `.koi/sensors/`. Saída 0 quer dizer que passou. Um sensor chama um comando que o projeto já tem. Ele não inventa asserções próprias.
+Um sensor é um script de shell em `.koi/sensors/`. Sair com 0 significa que passou. Um sensor chama um comando que o projeto já tem, e não inventa verificações próprias.
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-# Origem: scripts.test do package.json; cobre os testes unitários.
+# Source: package.json scripts.test; covers unit tests.
 exec npm run test
 ```
 
-O gate é o resultado de todos juntos: verde só quando todos os sensores passam. O Yokai roda os scripts na ordem dos nomes (`10-lint.sh`, `20-typecheck.sh`, `30-test.sh`) e para na primeira falha. Se não há nenhum script, a execução para antes do primeiro turno de agente.
+O gate é o resultado conjunto: verde só quando todos os sensores passam. O Yokai roda os scripts na ordem dos nomes (`10-lint.sh`, `20-typecheck.sh`, `30-test.sh`) e para na primeira falha. Sem nenhum script, a execução para antes do primeiro turno de agente.
 
-[Sensores](/docs/yokai/sensors#regras-para-escrever-um-sensor) traz as regras para escrever um script.
+[Sensores](/docs/yokai/sensors#regras-para-escrever-um-sensor) traz as regras para escrever um script, e as [receitas](/receitas) trazem scripts prontos.
 
 ## Revisão do gate
 
 O Yokai não roda scripts que ninguém olhou. Você lê e aprova cada sensor no setup, e o Yokai só salva o gate se todos passarem no ambiente escolhido. Os passos estão em [Sensores](/docs/yokai/sensors#revisão).
 
-A aprovação fica guardada como impressões digitais em `.koi/yokai.yml`:
+A aprovação fica guardada como impressões digitais no `.koi/yokai.yml`:
 
 ```yaml
 gate_review:
@@ -57,7 +59,13 @@ gate_review:
   environment_sha256: c07e…
 ```
 
-O Yokai confere essas impressões digitais de novo quando roda o gate. Editar a barra de verificação, ou acrescentar, editar ou remover um sensor, invalida a revisão e manda você de volta ao setup. Mudar o ambiente (host ou sandbox, a imagem, o Dockerfile, o hook de preparação) pede um novo teste de fumaça dos mesmos scripts, não scripts novos. Edições em outras seções do `CONTEXT.md` não invalidam nada.
+O Yokai confere essas impressões de novo sempre que roda o gate.
+
+| O que mudou | O que você precisa fazer |
+| --- | --- |
+| A barra de verificação, ou um sensor foi criado, editado ou removido | Revisar as verificações de novo no setup |
+| O ambiente: host ou sandbox, a imagem, o Dockerfile, o script de setup | Rodar um novo teste rápido dos mesmos scripts |
+| Outra seção do `CONTEXT.md` | Nada |
 
 ## O que fecha uma fase
 
@@ -95,21 +103,21 @@ Depois do Seal, o supervisor confere o contrato. Os quatro fatos precisam se con
 </div>
 </figure>
 
-A ordem importa. Um cartão que não avançou é tentado mais uma vez. Uma segunda falha é um travamento. Um commit que falta, um gate vermelho ou uma árvore suja vão para a recuperação ou param a execução. "Limpa" só considera caminhos que já estavam sujos antes de o supervisor rodar o gate, então um teste que reescreve um arquivo de cache não quebra o contrato.
+A ordem importa. Um cartão que não avançou ganha uma nova tentativa, e uma segunda falha é um travamento. Um commit que falta, um gate vermelho ou uma árvore suja vai para a [recuperação](/docs/architecture/recovery), ou para a execução. "Limpa" só conta os caminhos que já estavam sujos antes de o supervisor rodar o gate, então um teste que regrava um arquivo de cache não quebra o contrato.
 
 ## O que uma verificação que falha quer dizer
 
-Um sensor vermelho é informação sobre o produto, não um setup quebrado. O Yokai mantém as verificações que falham como estão.
+Um sensor vermelho é uma informação sobre o produto, não um setup quebrado. O Yokai mantém as verificações que falham como estão.
 
-- O setup nunca afrouxa nem apaga uma verificação para conseguir um resultado verde. Remover um sensor pede um motivo declarado, e falhar não é motivo. Scripts substituídos ou removidos ficam como backups ocultos `.before-review-*`.
-- Uma verificação obrigatória que o repositório não tem aparece como lacuna. Acrescente a verificação real como um trabalho separado, muitas vezes uma fase de bootstrap, e volte ao setup.
-- Aprovar um gate que roda certo, mas está vermelho, registra a sua revisão. Isso não deixa a prontidão verde e não permite que nenhuma fase termine.
+- O setup nunca afrouxa nem apaga uma verificação para ficar verde. Remover um sensor pede um motivo declarado, e falhar não é motivo. Os scripts trocados ou removidos ficam como cópias ocultas `.before-review-*`.
+- Uma verificação exigida que o repositório não tem aparece como lacuna. Crie a verificação real como um trabalho à parte, muitas vezes em uma fase de bootstrap, e volte ao setup.
+- Aprovar um gate que roda certo, mas está vermelho, registra a sua revisão. Isso não deixa nenhuma fase terminar.
 
 ## O que pode dar errado
 
-- Toda fase para com o gate vermelho. Rode cada script manualmente, por exemplo `bash .koi/sensors/30-test.sh`, e corrija a falha que ele mostrar.
-- `gate review changed or missing`. Alguém editou a barra ou um script. Abra o `yokai setup` e revise as verificações de novo.
-- Uma verificação passa na sua máquina e falha na sandbox. Falta na imagem uma ferramenta de que o comando precisa. Acrescente-a ao `.koi/Dockerfile.sandbox`, refaça o build e rode a revisão de fumaça de novo.
-- O agente editou um sensor para fazê-lo passar. Os prompts de turno proíbem mudar a barra, os sensores ou os metadados de revisão durante o trabalho sem supervisão, e a checagem de impressões digitais pega a edição no gate.
-
-Veja [Sensores](/docs/yokai/sensors) para escrever scripts e a [biblioteca de receitas](/receitas) para exemplos.
+| O que você vê | O que fazer |
+| --- | --- |
+| Toda fase para com o gate vermelho | Rode cada script à mão, por exemplo `bash .koi/sensors/30-test.sh`, e corrija a falha que ele mostrar |
+| `gate review changed or missing` | Alguém editou a barra ou um script. Abra o `yokai setup` e revise as verificações de novo |
+| Uma verificação passa na sua máquina e falha na sandbox | Falta na imagem uma ferramenta que o comando usa. Acrescente no `.koi/Dockerfile.sandbox`, monte a imagem e rode a revisão rápida de novo |
+| O agente editou um sensor para ele passar | Os prompts proíbem mudar a barra, os sensores e os dados da revisão, e a conferência das impressões pega a edição no gate |

@@ -1,18 +1,20 @@
 ---
 title: "Verification on disk"
 description: "An agent can say a phase is finished when it is not. Koi decides with commands that exit 0 or not, a commit that exists or not, and a board card that says done or not."
-order: 60
+order: 40
 kind: explanation
 ---
-
-## Why not trust the agent
 
 Agents report success they did not achieve. They skip a failing test, forget to commit, or say "all checks pass" after running half of them. Koi does not argue with the report. It looks at the repository.
 
 Junji and Yokai check the same bar in different ways.
 
-- Junji's `next` runs every command listed under `CONTEXT.md › Verification bar`, from the directory listed there. Every command must exit 0. If one fails, the phase stays open. The bar is never weakened to pass.
-- Yokai turns that bar into sensor scripts that a human reviews once, then runs them itself after every coder turn and again after Seal. It never asks the agent whether the checks passed.
+| | How it checks |
+| --- | --- |
+| Junji | `next` runs every command under `CONTEXT.md › Verification bar`, from the directory listed there. Every command must exit 0, or the phase stays open |
+| Yokai | Turns the bar into sensor scripts that a human reviews once. It runs them itself after every coder turn and again after Seal, and never asks the agent whether they passed |
+
+Neither tool ever weakens the bar to get a pass.
 
 ## The verification bar
 
@@ -27,11 +29,11 @@ Run from the repository root. Every command must exit 0.
 - npm run build
 ```
 
-This is the method's definition of done for every phase. Junji needs nothing else. Sensor scripts are optional when you work with Junji alone.
+This is the definition of done for every phase. Junji needs nothing else, so sensor scripts are optional when you work with Junji alone.
 
 ## Sensors and the gate
 
-A sensor is one shell script in `.koi/sensors/`. Exit 0 means pass. A sensor wraps a command your project already has; it does not invent its own assertions.
+A sensor is one shell script in `.koi/sensors/`. Exit 0 means pass. A sensor wraps a command your project already has, and it does not invent its own assertions.
 
 ```bash
 #!/usr/bin/env bash
@@ -40,9 +42,9 @@ set -euo pipefail
 exec npm run test
 ```
 
-The gate is the combined result: green only when every sensor passes. Yokai runs the scripts in filename order (`10-lint.sh`, `20-typecheck.sh`, `30-test.sh`) and stops at the first failure. If there are no scripts at all, the run stops before the first agent turn.
+The gate is the combined result: green only when every sensor passes. Yokai runs the scripts in filename order (`10-lint.sh`, `20-typecheck.sh`, `30-test.sh`) and stops at the first failure. With no scripts at all, the run stops before the first agent turn.
 
-[Sensors](/en/docs/yokai/sensors#rules-for-writing-one) has the rules for writing a script.
+[Sensors](/en/docs/yokai/sensors#rules-for-writing-one) has the rules for writing a script, and the [recipes](/en/recipes) have ready-made ones.
 
 ## Gate review
 
@@ -60,7 +62,13 @@ gate_review:
   environment_sha256: c07e…
 ```
 
-Yokai checks these fingerprints again when it runs the gate. Editing the verification bar, or adding, editing or removing a sensor, invalidates the review and sends you back to setup. Changing the environment (host or sandbox, the image, the Dockerfile, the setup hook) needs a fresh smoke run of the same scripts, not new scripts. Unrelated edits to other `CONTEXT.md` sections do not invalidate anything.
+Yokai checks these fingerprints again whenever it runs the gate.
+
+| What changed | What you need to do |
+| --- | --- |
+| The verification bar, or a sensor was added, edited, or removed | Review the checks again in setup |
+| The environment: host or sandbox, the image, the Dockerfile, the setup hook | Run a fresh smoke test of the same scripts |
+| Another section of `CONTEXT.md` | Nothing |
 
 ## What closes a phase
 
@@ -98,21 +106,21 @@ After Seal, the supervisor checks the contract. All four facts must hold.
 </div>
 </figure>
 
-The order matters. A card that did not advance is retried once; a second miss is a stall. A missing commit, a red gate or a dirty tree goes to recovery or halts. "Clean" counts only paths that were dirty before the supervisor ran the gate, so a test that rewrites a cache file does not break the contract.
+The order matters. A card that did not advance is retried once, and a second miss is a stall. A missing commit, a red gate, or a dirty tree goes to [recovery](/en/docs/architecture/recovery), or halts the run. "Clean" counts only the paths that were dirty before the supervisor ran the gate, so a test that rewrites a cache file does not break the contract.
 
 ## What a failing check means
 
 A red sensor is information about the product, not a broken setup. Yokai keeps failing checks as they are.
 
-- Setup never weakens or deletes a check to get a green result. Removing a sensor needs a stated reason, and failing is not a reason. Replaced or removed scripts are kept as hidden `.before-review-*` backups.
+- Setup never weakens or deletes a check to get a green result. Removing a sensor needs a stated reason, and failing is not one. Replaced or removed scripts are kept as hidden `.before-review-*` backups.
 - A required check the repository does not have is reported as a gap. Add the real check as separate work, often as a bootstrap phase, then return to setup.
-- Approving a gate that runs correctly but is red records your review. It does not make readiness green and does not let any phase complete.
+- Approving a gate that runs correctly but is red records your review. It does not let any phase complete.
 
 ## What can go wrong
 
-- Every phase halts with a red gate. Run each script by hand, for example `bash .koi/sensors/30-test.sh`, and fix the failure it shows.
-- `gate review changed or missing`. Someone edited the bar or a script. Open `yokai setup` and review the checks again.
-- A check passes on your machine and fails in the sandbox. The image lacks a tool the command needs. Add it to `.koi/Dockerfile.sandbox`, rebuild, and run the smoke review again.
-- The agent edited a sensor to make it pass. Turn prompts forbid changing the bar, sensors or review metadata during unattended work, and the fingerprint check catches the edit at the gate.
-
-See [Sensors](/en/docs/yokai/sensors) for writing scripts and the [recipe library](/en/recipes) for examples.
+| What you see | What to do |
+| --- | --- |
+| Every phase halts with a red gate | Run each script by hand, for example `bash .koi/sensors/30-test.sh`, and fix the failure it shows |
+| `gate review changed or missing` | Someone edited the bar or a script. Open `yokai setup` and review the checks again |
+| A check passes on your machine and fails in the sandbox | The image lacks a tool the command needs. Add it to `.koi/Dockerfile.sandbox`, rebuild, and run the smoke review again |
+| The agent edited a sensor to make it pass | The prompts forbid changing the bar, the sensors, or the review metadata, and the fingerprint check catches the edit at the gate |

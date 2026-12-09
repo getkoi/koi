@@ -1,19 +1,44 @@
 ---
 title: Sensors
 description: "A sensor is one shell script that runs one project check. Yokai runs them after every coder turn and after Seal, stops at the first failure, and names the script that failed."
-order: 20
+order: 40
 kind: reference
 ---
 
-## What a sensor is
-
 A sensor is a script in `.koi/sensors/` that wraps a check your project already has, such as `npm run test` or `cargo clippy`. Exit 0 means pass. Together the sensors form the gate, which is green only when every one passes.
 
-Sensors are optional when you use Junji alone. Junji runs the commands in `CONTEXT.md › Verification bar` directly. Yokai needs reviewed sensors before it runs any phase. [Verification on disk](/en/docs/architecture/verification) explains why.
+<figure class="diagram" aria-labelledby="dg-gate-caption">
+<figcaption id="dg-gate-caption">The gate runs the sensors in order</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-gate-caption">
+<svg viewBox="0 0 560 144" width="560" height="144" role="img" aria-labelledby="dg-gate-title dg-gate-desc">
+<title id="dg-gate-title">How the gate runs the sensors</title>
+<desc id="dg-gate-desc">Yokai runs the sensor scripts in filename order. When every script exits 0, the gate is green. The first script that fails stops the run of the gate, and the gate is red.</desc>
+<defs><marker id="dg-gate-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="120" height="48" rx="4"/>
+<text class="dg-label" x="60" y="48">10-lint</text>
+<path class="dg-line" d="M124 48H140" marker-end="url(#dg-gate-head)"/>
+<rect class="dg-box" x="144" y="24" width="120" height="48" rx="4"/>
+<text class="dg-label" x="204" y="48">20-typecheck</text>
+<path class="dg-line" d="M268 48H284" marker-end="url(#dg-gate-head)"/>
+<rect class="dg-box" x="288" y="24" width="120" height="48" rx="4"/>
+<text class="dg-label" x="348" y="48">30-test</text>
+<path class="dg-line" d="M412 48H428" marker-end="url(#dg-gate-head)"/>
+<rect class="dg-box is-solid" x="432" y="24" width="128" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="496" y="48">Gate green</text>
+<text class="dg-note" x="350" y="8">every script exits 0</text>
+<path class="dg-line is-dashed" d="M204 76V112H428" marker-end="url(#dg-gate-head)"/>
+<text class="dg-note is-start" x="212" y="98">first failure</text>
+<rect class="dg-box" x="432" y="88" width="128" height="48" rx="4"/>
+<text class="dg-label" x="496" y="112">Gate red</text>
+</svg>
+</div>
+</figure>
+
+Yokai needs reviewed sensors before it runs any phase. With Junji alone they are optional, because Junji runs the commands of the verification bar directly. [Verification on disk](/en/docs/architecture/verification) explains why the two differ.
 
 ## Example
 
-A Node project with lint, typecheck and tests:
+A Node project with lint, typecheck, and tests:
 
 ```text
 .koi/sensors/
@@ -35,42 +60,69 @@ Run one yourself from the repository root, the way Yokai does:
 bash .koi/sensors/30-test.sh
 ```
 
-The [recipe library](/en/recipes) has scripts for common stacks.
+## Ready-made recipes
+
+The [sensor recipes](/en/recipes) are 30 scripts ready to copy, for Rust, Node, Python, Go, and docs. This one runs the tests with Vitest. It picks the package manager from the lockfile and uses `vitest run`, so watch mode cannot hang the run:
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/40-vitest.sh
+set -euo pipefail
+
+if command -v pnpm >/dev/null 2>&1 && [[ -f pnpm-lock.yaml ]]; then
+  pnpm exec vitest run
+elif command -v bun >/dev/null 2>&1 && [[ -f bun.lockb || -f bun.lock ]]; then
+  bunx vitest run
+else
+  npx vitest run
+fi
+```
+
+| You want to check | Recipe |
+| --- | --- |
+| Tests in a Node project | [Vitest run](/en/recipes#node-vitest) |
+| Compiler warnings in Rust | [cargo clippy: deny warnings](/en/recipes#rust-cargo-clippy) |
+| A coverage floor in Python | [pytest: coverage floor](/en/recipes#python-pytest-cov) |
 
 ## How Yokai runs them
 
-- From the repository root, in filename order. Number prefixes set the order.
-- Fail fast during a run: the first non-zero exit stops the gate and is recorded as `failed_sensor`, the file name without `.sh`.
-- Each script has a time limit, `sensor_timeout_secs` (900 seconds by default).
-- If `.koi/sensors/` has no scripts, the run stops before the first agent turn.
-- During setup's smoke review, Yokai runs every script even after a failure, so you see all results at once.
+| Rule | Detail |
+| --- | --- |
+| Where | From the repository root |
+| Order | Filename order, so number prefixes set it |
+| On a failure | The first non-zero exit stops the gate. Yokai records it as `failed_sensor`, the file name without `.sh` |
+| Time limit | `sensor_timeout_secs` per script, 900 seconds by default |
+| No scripts | The run stops before the first agent turn |
+| In setup | The test runs every script even after a failure, so you see all results at once |
 
 ## Review
 
-Sensors are reviewed in the Checks step of `yokai setup`. [Prepare a project](/en/docs/yokai/preparation) walks through it.
+You review sensors in the [Checks step](/en/docs/yokai/preparation#the-checks-step) of `yokai setup`.
 
-- A proposed sensor shows its source command, what it covers, its working directory and its prerequisites. Proposals come from the verification bar, repository instructions, CI files and package scripts.
-- Removing an existing sensor needs a stated reason. Failing is not one.
-- Approve and test runs temporary copies in the selected environment. Only when every check passes does Yokai save the whole gate and record fingerprints under `gate_review` in `.koi/yokai.yml`.
-- A script defect (bad syntax, wrong directory, missing tool) goes back for a new proposal. A real product failure stays as it is.
-
-Replaced or removed scripts are kept as hidden `.before-review-*` backups in the folder. Yokai does not run them.
+- **A proposal shows its evidence.** Each proposed sensor lists its source command, what it covers, its working directory, and its prerequisites. Proposals come from the verification bar, repository instructions, CI files, and package scripts.
+- **The gate is saved whole.** Approve and test runs temporary copies in the selected environment. Only when every check passes does Yokai save the gate and record its fingerprints under `gate_review` in `.koi/yokai.yml`.
+- **A broken script is not a failing product.** A script defect, such as bad syntax or a missing tool, goes back for a new proposal. A real product failure stays as it is.
+- **Removing a sensor needs a stated reason.** Failing is not one. Replaced or removed scripts stay in the folder as hidden `.before-review-*` backups, which Yokai does not run.
 
 Editing the verification bar or any sensor invalidates the review. [Verification on disk](/en/docs/architecture/verification#gate-review) lists every case.
 
 ## Rules for writing one
 
-- Wrap a command that exists. Do not invent assertions with `grep` or inline test programs, and never write a script that always passes. A missing check is a gap to fix in the project.
-- Rely on the working directory Yokai sets. Do not compute the root from `$0` or `BASH_SOURCE`; temporary copies live at a different path. Use `cd subproject` only when the command needs it.
-- Observe, do not change. No installing dependencies, fetching databases, auto-fixing, rewriting snapshots, committing or pushing. Put prerequisites in the sandbox image or prepare the host before review.
-- Keep to what the shell supports. macOS Bash 3.2 lacks `${value,,}` and associative arrays.
-- One concern per script.
-- No clean-tree sensor. The contract checks the tree, and Build leaves it dirty between turns on purpose.
-- No sensors for commit message conventions over all history, or for things that need a human.
+| Rule | Why |
+| --- | --- |
+| Wrap a command that exists | Do not invent assertions with `grep` or inline test programs, and never write a script that always passes. A missing check is a gap to fix in the project |
+| Rely on the working directory Yokai sets | Do not compute the root from `$0` or `BASH_SOURCE`, because temporary copies live at a different path. Use `cd subproject` only when the command needs it |
+| Observe, do not change | No installing dependencies, fetching databases, auto-fixing, rewriting snapshots, committing, or pushing. Put prerequisites in the sandbox image, or prepare the host before the review |
+| Stay within old shells | macOS ships Bash 3.2, which lacks `${value,,}` and associative arrays |
+| One concern per script | The failed sensor's name then says what broke |
+| No clean-tree sensor | The contract checks the tree, and Build leaves it dirty between turns on purpose |
+| Nothing a script cannot judge | No commit-message rules over all history, and nothing that needs a person |
 
 ## What can go wrong
 
-- `gate red after phase P2 (sensor 30-test, exit Some(1))`. Run `bash .koi/sensors/30-test.sh` and fix what it reports.
-- `gate review changed or missing`. A script or the bar changed. Review again in `yokai setup`.
-- A sensor passes on the host and fails in the sandbox. The image lacks a tool. Add it to the Dockerfile and rebuild.
-- A sensor times out. Raise `sensor_timeout_secs` in `.koi/yokai.yml`, or split the check.
+| What you see | What to do |
+| --- | --- |
+| `gate red after phase P2 (sensor 30-test, exit Some(1))` | Run `bash .koi/sensors/30-test.sh` and fix what it reports |
+| `gate review changed or missing` | A script or the bar changed. Review again in `yokai setup` |
+| A sensor passes on the host and fails in the sandbox | The image lacks a tool. Add it to the Dockerfile and rebuild |
+| A sensor times out | Raise `sensor_timeout_secs` in `.koi/yokai.yml`, or split the check |

@@ -50,7 +50,7 @@ O Koi para e mostra o motivo em três casos:
 | A fase não passa | As verificações continuam vermelhas, ou o teto de custo foi atingido |
 | As fases acabaram | A entrega está pronta para você testar e encerrar |
 
-Ele não manda notificações. [Rodar sozinho](/docs/koi/autonomous) mostra como ligar uma parada a um alerta seu.
+Ele não manda notificações. [Execução autônoma](/docs/koi/autonomous) mostra como ligar uma parada a um alerta seu.
 
 ## A memória fica no repositório
 
@@ -99,7 +99,7 @@ Comece só com o Junji e acrescente o Yokai quando quiser deixar a execução ro
 ## Por onde começar
 
 1. [Instale](/docs/koi/install) o koi e a skill Junji.
-2. Faça a [Primeira execução](/docs/koi/quickstart) em um repositório seu.
+2. Faça a [Primeira execução](/guias/first-run) em um repositório seu.
 3. [Deixe o resto rodar sozinho](/docs/koi/autonomous).
 
-Para começar de um repositório vazio, siga o [passo a passo](/docs/koi/greenfield).
+Para começar de um repositório vazio, siga [Um projeto do zero](/guias/new-project).

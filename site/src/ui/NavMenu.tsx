@@ -11,6 +11,8 @@ export type NavItem = {
   hrefLang?: string;
   lang?: string;
   external?: boolean;
+  // Opens in a new tab.
+  newTab?: boolean;
 };
 
 export default function NavMenu({
@@ -51,13 +53,14 @@ export default function NavMenu({
       <Menu.Portal>
         <Menu.Positioner sideOffset={8} align="end" className="popover-layer">
           <Menu.Popup className="popup">
-            {items.map(({ key, href, content, hrefLang, lang, external }) => (
+            {items.map(({ key, href, content, hrefLang, lang, external, newTab }) => (
               <Menu.LinkItem
                 key={key}
                 href={href}
                 hrefLang={hrefLang}
                 lang={lang}
-                closeOnClick={!external}
+                closeOnClick={!external || newTab}
+                {...(newTab && { target: "_blank", rel: "noopener noreferrer" })}
               >
                 {content}
               </Menu.LinkItem>

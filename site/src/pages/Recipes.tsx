@@ -5,19 +5,28 @@ import type { RecipeCard } from "../lib/catalog";
 import { Handbook } from "../ui/Handbook";
 export function Recipes({
   lang,
+  kind,
   recipes,
 }: {
   lang: Language;
+  kind: "sensor" | "sandbox";
   recipes: RecipeCard[];
 }) {
-  const pt = lang === "pt";
+  const pt = lang === "pt",
+    sandbox = kind === "sandbox",
+    page = sandbox ? "sandboxRecipes" : "recipes",
+    topic = paths[lang].docs + (sandbox ? "/yokai/sandbox" : "/yokai/sensors"),
+    stacks = [...new Set(recipes.map((r) => r.stack))];
   const [filter, setFilter] = useState("all"),
     [selected, setSelected] = useState("");
   useEffect(() => {
     function locate() {
       const id = location.hash.slice(1);
-      if (id === "sandboxes") {
-        setFilter("sandbox");
+      // The sandbox recipes used to share this page: old links still land.
+      if (!sandbox && (id === "sandboxes" || id.startsWith("sandbox-"))) {
+        location.replace(
+          paths[lang].sandboxRecipes + (id === "sandboxes" ? "" : "#" + id),
+        );
         return;
       }
       if (recipes.some((r) => r.id === id)) {
@@ -31,32 +40,84 @@ export function Recipes({
     locate();
     window.addEventListener("hashchange", locate);
     return () => window.removeEventListener("hashchange", locate);
-  }, [recipes]);
+  }, [recipes, sandbox, lang]);
   const visible = recipes.filter(
-    (r) => filter === "all" || r.stack === filter || r.kind === filter,
+    (r) => filter === "all" || r.stack === filter,
   );
   return (
     <Handbook
       lang={lang}
-      page="recipes"
+      page={page}
       sections={visible.map((r) => ({ id: r.id, text: r.title }))}
     >
       <div className="reader">
         <header className="reading-head">
-          <a href={paths[lang].docs} className="eyebrow">
-            {words[lang].docs}
+          <a href={topic} className="eyebrow">
+            {sandbox ? "Sandboxes" : pt ? "Sensores" : "Sensors"}
           </a>
-          <h1>{words[lang].recipes}</h1>
+          <h1>{words[lang][page]}</h1>
           <p>
-            {pt
-              ? "Escolha um script de verificação ou uma receita de sandbox. Confira os pré-requisitos antes de copiar os arquivos para o repositório."
-              : "Choose a verification script or a sandbox recipe. Check its prerequisites before copying the files into your repository."}
+            {sandbox
+              ? pt
+                ? "Dockerfiles e configurações de sandbox prontos para copiar para o .koi/ do seu projeto, por stack, backend e agente."
+                : "Sandbox Dockerfiles and settings, ready to copy into your project's .koi/ folder, by stack, backend and agent."
+              : pt
+                ? "Scripts de sensor prontos para copiar para o .koi/sensors/ do seu projeto."
+                : "Sensor scripts, ready to copy into your project's .koi/sensors/ folder."}
           </p>
         </header>
-        <label className="filter-label" id="sandboxes">
-          {pt ? "Filtrar por ferramenta" : "Filter by tool"}{" "}
+        <div className="prose">
+          <ol>
+            <li>
+              {pt
+                ? "Escolha a receita e confira os pré-requisitos."
+                : "Pick a recipe and check its prerequisites."}
+            </li>
+            <li>
+              {pt
+                ? "Copie cada arquivo para o caminho indicado na receita."
+                : "Copy each file to the path the recipe names."}
+            </li>
+            <li>
+              {pt
+                ? "Rode os comandos de conferência na raiz do repositório."
+                : "Run the verify commands from the repository root."}
+            </li>
+            <li>
+              {sandbox
+                ? pt
+                  ? "Monte a imagem e teste os sensores de novo no "
+                  : "Build the image and test the sensors again in "
+                : pt
+                  ? "Revise os sensores no "
+                  : "Review the sensors in "}
+              <code>yokai setup</code>
+              {sandbox
+                ? pt
+                  ? ", porque eles precisam passar dentro da sandbox."
+                  : ", because they have to pass inside the sandbox."
+                : pt
+                  ? ", porque o Yokai só executa fases com sensores revisados."
+                  : ", because Yokai runs phases only with reviewed sensors."}
+            </li>
+          </ol>
+          <p>
+            <a href={topic}>
+              {sandbox ? "Sandboxes" : pt ? "Sensores" : "Sensors"}
+            </a>{" "}
+            {sandbox
+              ? pt
+                ? "mostra como montar a imagem e iniciar a sandbox."
+                : "shows how to build the image and start the sandbox."
+              : pt
+                ? "explica como o Yokai roda os scripts e como escrever o seu."
+                : "explains how Yokai runs the scripts and how to write your own."}
+          </p>
+        </div>
+        <label className="filter-label">
+          {pt ? "Mostrar" : "Show"}{" "}
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            {["all", "rust", "node", "go", "python", "docs", "sandbox"].map(
+            {["all", ...stacks].map(
               (v) => (
                 <option value={v} key={v}>
                   {v === "all" ? (pt ? "Todas" : "All") : v}
@@ -83,7 +144,7 @@ export function Recipes({
                 <div className="prose">
                   <p>{r.description}</p>
                   <code>{r.target}</code>
-                  <h3>{pt ? "Antes de usar" : "Prerequisites"}</h3>
+                  <h3>{pt ? "Pré-requisitos" : "Prerequisites"}</h3>
                   <ul>
                     {r.requirements.map((s) => (
                       <li key={s}>{s}</li>

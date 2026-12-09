@@ -3,6 +3,8 @@ export * from "./i18n.ts";
 export const origin = "https://www.getkoi.dev";
 export const repo = "https://github.com/getkoi/koi";
 export const author = "Matheus P. Silva";
+// The Author tab and every byline lead to the author's own site.
+export const authorSite = "https://matheusps.com";
 export const github = "https://github.com/matheusps";
 export const sponsors = "https://github.com/sponsors/matheusps";
 export const linkedin =
@@ -12,9 +14,11 @@ export const words = {
     home: "Início",
     docs: "Documentação",
     guide: "Primeiros passos",
+    guides: "Guias",
     stories: "Histórias",
     author: "Autor",
-    recipes: "Receitas",
+    recipes: "Receitas de sensores",
+    sandboxRecipes: "Receitas de sandbox",
     pricing: "Preço",
     menu: "Menu",
     skip: "Pular para o conteúdo",
@@ -28,9 +32,11 @@ export const words = {
     home: "Home",
     docs: "Documentation",
     guide: "Getting started",
+    guides: "Guides",
     stories: "Stories",
     author: "Author",
-    recipes: "Recipes",
+    recipes: "Sensor recipes",
+    sandboxRecipes: "Sandbox recipes",
     pricing: "Pricing",
     menu: "Menu",
     skip: "Skip to content",
@@ -116,7 +122,7 @@ export function metadata(
         ? [
             { name: "author", content: author },
             { property: "article:published_time", content: extras.published },
-            { property: "article:author", content: origin + paths[lang].author },
+            { property: "article:author", content: authorSite },
           ]
         : []),
       { name: "twitter:card", content: "summary_large_image" },
@@ -201,7 +207,7 @@ export const structured = {
     author: {
       "@type": "Person",
       name: author,
-      url: origin + paths[lang].author,
+      url: authorSite,
       sameAs: [github, linkedin],
     },
     publisher: { "@id": origin + "/#organization" },

@@ -1,8 +1,8 @@
-# Decisões do Yokai
+# Decisões de arquitetura
 
 Os registros de decisão de arquitetura por trás do Yokai e da convenção compartilhada .koi/, com um resumo de uma linha de cada e quais hoje são só histórico.
 
-Decisões que mudam comportamento ficam registradas como ADRs numerados no repositório do koi. Leia quando quiser saber por que o Yokai insiste em algo, como sensores revisados ou um coder e um juiz por Build. Registros posteriores alteram ou substituem os anteriores, e a tabela diz quais.
+Decisões que mudam comportamento ficam registradas como ADRs numerados no repositório do koi. Leia quando quiser saber por que o Yokai insiste em algo, como sensores revisados ou um coder e um juiz por Build. Registros posteriores alteram ou substituem os anteriores, e as tabelas dizem quais.
 
 ## Decisões do framework
 

@@ -1,18 +1,56 @@
 ---
-title: "What lives in .koi/"
-description: ".koi/ holds settings you reuse from one change to the next. .koi/run/ holds one change in progress and is deleted when you consolidate. This page lists every file, who writes it and when it goes away."
-order: 30
+title: "The repository is the memory"
+description: "Every Koi session starts with an empty context window. It finds the plan, the last result, and the next step in .koi/run/, does one unit of work, and writes back what the next session needs. This page lists every file, who writes it, and when it goes away."
+order: 20
 kind: explanation
 ---
 
+Junji's rule is short: the filesystem is the durable memory, and the context window is a disposable cache. A session can be thrown away at any point, because the next one rebuilds its picture of the project by reading `.koi/run/`.
+
+That is what lets a run go on without you. Nobody keeps one long chat alive. `/junji goal` starts a fresh child for each phase, and Yokai opens a new agent session for each turn.
+
+<figure class="diagram" aria-labelledby="dg-handoff-caption">
+<figcaption id="dg-handoff-caption">Sessions never talk to each other</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-handoff-caption">
+<svg viewBox="0 0 560 280" width="560" height="280" role="img" aria-labelledby="dg-handoff-title dg-handoff-desc">
+<title id="dg-handoff-title">Three sessions hand work over through the repository</title>
+<desc id="dg-handoff-desc">Session 1 runs in Claude Code and writes its outcome to the repository. Its context is then discarded. Session 2 runs in Codex: it reads the repository, continues, and writes back. Session 3 is Yokai, which does the same. The sessions have no direct connection; each one reads from and writes to the repository's .koi/run/ folder and Git history.</desc>
+<defs><marker id="dg-handoff-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="200" height="48" rx="4"/>
+<text class="dg-label" x="100" y="48">Session 1 · Claude Code</text>
+<rect class="dg-box" x="0" y="120" width="200" height="48" rx="4"/>
+<text class="dg-label" x="100" y="144">Session 2 · Codex</text>
+<rect class="dg-box" x="0" y="216" width="200" height="48" rx="4"/>
+<text class="dg-label" x="100" y="240">Session 3 · Yokai</text>
+<path class="dg-line is-dashed" d="M100 76V116" marker-end="url(#dg-handoff-head)"/>
+<text class="dg-note is-start" x="116" y="96">context discarded</text>
+<path class="dg-line is-dashed" d="M100 172V212" marker-end="url(#dg-handoff-head)"/>
+<text class="dg-note is-start" x="116" y="192">context discarded</text>
+<path class="dg-line" d="M204 48H356" marker-end="url(#dg-handoff-head)"/>
+<text class="dg-note" x="280" y="32">writes outcome</text>
+<path class="dg-line" d="M204 144H356" marker-start="url(#dg-handoff-head)" marker-end="url(#dg-handoff-head)"/>
+<text class="dg-note" x="280" y="128">reads, then writes</text>
+<path class="dg-line" d="M204 240H356" marker-start="url(#dg-handoff-head)" marker-end="url(#dg-handoff-head)"/>
+<text class="dg-note" x="280" y="224">reads, then writes</text>
+<rect class="dg-box is-solid" x="360" y="24" width="200" height="240" rx="4"/>
+<text class="dg-label is-reverse" x="460" y="132">Repository</text>
+<text class="dg-label is-reverse" x="460" y="156">.koi/run/ and Git</text>
+</svg>
+</div>
+</figure>
+
+Because the state is in the repository, the agent and the machine do not matter. The same branch can continue in Codex instead of Claude Code, or on a CI runner instead of your laptop.
+
 ## Two folders, two lifetimes
 
-Koi uses one fixed folder at the repository root. It has two parts with different lifetimes.
+Koi uses one fixed folder at the repository root, with two parts.
 
-- `.koi/` is the project home. It keeps what does not change between efforts: Yokai's settings, the reviewed sensor scripts and the sandbox image recipe. It survives `consolidate`.
-- `.koi/run/` is the working folder for one effort. It holds the plan, the board and every record of the run. `/junji consolidate` deletes all of it, with `git rm -r .koi/run/`, in the same commit that adds the final document.
+| Folder | What it holds | When it goes away |
+| --- | --- | --- |
+| `.koi/` | The project home: Yokai's settings, the reviewed sensor scripts, and the sandbox image recipe | Never. It survives `consolidate` |
+| `.koi/run/` | The working folder for one effort: the plan, the board, and every record of the run | `/junji consolidate` deletes it in the same commit that adds the final document |
 
-Both folders are committed to Git on purpose. Every phase starts by reading them, so a run can continue in any session, with any agent, on any machine.
+Both folders are committed to Git on purpose. A run that is not committed cannot continue in another session or on another machine.
 
 <figure class="diagram" aria-labelledby="dg-files-caption">
 <figcaption id="dg-files-caption">What stays and what goes</figcaption>
@@ -68,48 +106,118 @@ Both folders are committed to Git on purpose. Every phase starts by reading them
     session-reuse/        session handles for token savings
 ```
 
-Files marked optional appear only when you use the feature. A run made with Junji alone has no `yokai.yml`, no ledger and no sensors.
+Files marked optional appear only when you use the feature. A run made with Junji alone has no `yokai.yml`, no ledger, and no sensors.
 
 ## Who writes each file
 
+Each file has one owner, which keeps two tools from fighting over the same field.
+
 | File | Written by | When |
 | --- | --- | --- |
-| `CONTEXT.md` | Junji `begin` (observed facts), `plan` and `grill` (decisions) | Start of the effort, and when a decision changes |
-| `PLAN.md` / `PLAN.html` | Junji `plan`, `grill`, `iterate` | Planning |
+| `CONTEXT.md` | Junji `begin` (observed facts), `plan` and `grill` (decisions) | At the start of the effort, and when a decision changes |
+| `PLAN.md` or `PLAN.html` | Junji `plan`, `grill`, `iterate` | Planning |
 | `METHOD.md` | Junji `begin` copies it | Once |
-| `BOARD.json` | Junji `refine`, `next`, `review`, `iterate`; Yokai during each act | Every phase |
+| `BOARD.json` | Junji `refine`, `next`, `review`, `iterate`, and Yokai during each act | Every phase |
 | `NOTES.md`, `phases/` | Junji `next`, or the agent in Yokai's Plan and Seal turns | Every phase |
 | `.koi/yokai.yml`, `sensors/` | Yokai setup, or the optional `/yokai` helper skill, after you approve | Setup |
-| `.koi/run/yokai.yml` | You, Yokai setup | When one effort needs different settings |
+| `.koi/run/yokai.yml` | You, or Yokai setup | When one effort needs different settings |
 | `ledger.jsonl`, `sessions.jsonl`, `FEEDBACK.md`, `saves/` | Yokai only | During a run |
+| Product code and commits | The agent | Every phase |
 
 Yokai is the only writer of `FEEDBACK.md`. The agent reads it but never edits it.
 
-## Where the model tier lives
+## What a new session reads
 
-On a JSON board, a reviewed model tier sits on the card under the optional `yokai` key:
+A fresh session reads these files, in this order, before it touches code:
+
+1. `BOARD.json`. The `nextAction` field holds the command to run next, such as `/junji next`. The `tasks` array lists the phases in order, each with a `status`.
+2. `NOTES.md`. Carry-forward decisions: facts a later phase depends on, such as "the date column is stored as text, parse it in the mapper".
+3. `CONTEXT.md`. The binding facts: what the project is, locked decisions, standing overrides such as "commit locally, never push", and the verification bar.
+4. `phases/phase-NN-<slug>.md` for the phase in progress. Its Outcome section records what the last session verified.
+5. `METHOD.md`. The per-phase protocol.
+
+A session that runs a phase does not need `PLAN.md`. The plan explains why. `CONTEXT.md` says what is binding, and it wins when the two disagree.
+
+## A card's life on the board
+
+Each phase is one card in `BOARD.json`:
 
 ```json
 {
   "id": "P2",
   "title": "Persist tasks in localStorage",
   "status": "todo",
-  "description": "...",
-  "yokai": { "model-tier": "high", "reason": "Recovery touches shared state and reload behavior." }
+  "description": "Save tasks on change, load on start, recover from invalid stored data. depends_on: P1.",
+  "gated": false
 }
 ```
 
-Junji never reads this object but preserves it on every edit. Older Markdown runs keep the same choice under `phases.P2.tier` and `phases.P2.reason` in `.koi/run/yokai.yml`. See [Model tiers](/en/docs/architecture/models).
+The `status` field moves through five values. Junji's `next` and Yokai write the same values through the same board code (`koi board move`), so either tool can pick up a phase the other started.
+
+<figure class="diagram" aria-labelledby="dg-card-caption">
+<figcaption id="dg-card-caption">A card moves through five states</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-card-caption">
+<svg viewBox="0 0 560 168" width="560" height="168" role="img" aria-labelledby="dg-card-title dg-card-desc">
+<title id="dg-card-title">Card status from todo to done</title>
+<desc id="dg-card-desc">A card starts as todo. It becomes planning during the Plan act, building during the Build act and sealing during the Seal act, then done. If the gate fails after Seal, the card goes back to todo so the next launch runs the phase again.</desc>
+<defs><marker id="dg-card-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="80" height="48" rx="4"/>
+<text class="dg-label" x="40" y="48">todo</text>
+<path class="dg-line" d="M84 48H116" marker-end="url(#dg-card-head)"/>
+<rect class="dg-box" x="120" y="24" width="80" height="48" rx="4"/>
+<text class="dg-label" x="160" y="48">planning</text>
+<path class="dg-line" d="M204 48H236" marker-end="url(#dg-card-head)"/>
+<rect class="dg-box" x="240" y="24" width="80" height="48" rx="4"/>
+<text class="dg-label" x="280" y="48">building</text>
+<path class="dg-line" d="M324 48H356" marker-end="url(#dg-card-head)"/>
+<rect class="dg-box" x="360" y="24" width="80" height="48" rx="4"/>
+<text class="dg-label" x="400" y="48">sealing</text>
+<path class="dg-line" d="M444 48H476" marker-end="url(#dg-card-head)"/>
+<rect class="dg-box" x="480" y="24" width="80" height="48" rx="4"/>
+<text class="dg-label" x="520" y="48">done</text>
+<text class="dg-note" x="160" y="96">Plan</text>
+<text class="dg-note" x="280" y="96">Build</text>
+<text class="dg-note" x="400" y="96">Seal</text>
+<path class="dg-line is-dashed" d="M520 76V136H40V80" marker-end="url(#dg-card-head)"/>
+<text class="dg-note" x="280" y="152">gate red after Seal reopens the card</text>
+</svg>
+</div>
+</figure>
+
+Three details matter when you read a board:
+
+- **Gated phases.** A card with `"gated": true` must not run without a human decision. Junji's `next` stops and asks you, and Yokai halts at it unless you launch with `--allow-gated`. Configuring Yokai never counts as that approval.
+- **Outcomes replace scope.** When a phase finishes, Seal replaces the card's `description` with a one or two line verified outcome. The original scope stays in the phase file.
+- **Model tiers.** After you approve it in setup, Yokai adds a `yokai` object to the card, such as `{"model-tier": "high", "reason": "..."}`. Junji never reads it but keeps it intact on every edit. See [Model tiers](/en/docs/architecture/models).
+
+Older runs keep progress in `.koi/run/BACKLOG.md`, with headings such as `### [todo] P2 - Persist tasks`. Junji and Yokai still read that format. If both files exist, both tools stop and ask you to choose.
+
+## The next action pointer
+
+`nextAction` moves along a fixed path: `begin`, `plan`, `refine`, then `next` once per phase, then `consolidate`.
+
+| Verb | What it does to the pointer |
+| --- | --- |
+| `research`, `design`, `grill`, `brief`, `goal` | Nothing |
+| `iterate` | Moves it from `consolidate` back to `next`, after adding phases |
+| `review` | Sets it to `/junji next`, only when it schedules fixes |
+
+If you type `/junji` with no verb, Junji reads `nextAction` and runs or offers that command.
 
 ## What consolidate keeps
 
-After `/junji consolidate`, the repository has one new document (for example `specs/daylist.md`, in the location `CONTEXT.md` recorded) and no `.koi/run/`. The ledger, the session records, the phase assessments and the effort settings are gone from the tree. Git history still has them. Copy `ledger.jsonl` first if you want cost records outside Git.
+After `/junji consolidate`, the repository has one new document, in the location `CONTEXT.md` recorded, and no `.koi/run/`. The ledger, the session records, the phase assessments, and the effort settings leave the tree. Git history still has them. Copy `ledger.jsonl` first if you want cost records outside Git.
 
-The next effort starts with `/junji begin`. It inherits `.koi/yokai.yml`, the sensors and the sandbox recipe, needs fresh phase assessments, and starts new cost accounting.
+The next effort starts with `/junji begin`. It inherits `.koi/yokai.yml`, the sensors, and the sandbox recipe. It needs fresh phase assessments, and it starts new cost accounting.
 
 ## What can go wrong
 
-- `phases/`, `PLAN.md` or `CONTEXT.md` appear at the repository root or directly in `.koi/`. Paths are always `.koi/run/...`. Move them and tell the agent.
-- `.koi/` is in `.gitignore`. Remove the entry. A run that is not committed cannot continue in another session or on another machine.
-- Both `BOARD.json` and `BACKLOG.md` exist. Keep the one the run actually uses and delete the other.
-- `consolidate` ran by accident during an unattended run. Restore `.koi/run/` from Git. `METHOD.md` forbids consolidating without a human.
+| What you see | What to do |
+| --- | --- |
+| The board says P1 is done, but the code does not match | Ask the agent to run the verification commands from `CONTEXT.md` and inspect the last commit. Do not trust the board over a failing test |
+| Two cards are in flight, with statuses other than `todo` and `done` | `next` stops. Leave only one in flight |
+| The board is gone | Check the branch and the repository root. If the run was consolidated, the result is in your spec folder and the history is in Git |
+| `phases/`, `PLAN.md` or `CONTEXT.md` sit at the repository root or directly in `.koi/` | Paths are always `.koi/run/...`. Move the files and tell the agent |
+| `.koi/` is in `.gitignore` | Remove the entry, so the run can continue elsewhere |
+| Both `BOARD.json` and `BACKLOG.md` exist | Keep the one the run uses and delete the other |
+| `consolidate` ran by accident during an unattended run | Restore `.koi/run/` from Git. `METHOD.md` forbids consolidating without a human |

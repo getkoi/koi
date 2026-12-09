@@ -2,7 +2,7 @@
 
 O antigo comando koi de preparação de projeto não existe mais; o koi de hoje instala e confere as ferramentas. Use o Junji para o trabalho do método e o yokai para preparar o projeto. Rode yokai migrate uma vez para levar as configurações antigas.
 
-Versões anteriores traziam um executável `koi` que preparava projetos. Esse comando foi removido, sem camada de compatibilidade. Desde o 1.0 alpha existe um novo executável `koi`, com outra função: ele instala a skill Junji e o Yokai (`koi setup`), atualiza os dois (`koi update`), confere a instalação (`koi doctor`) e move os cartões do quadro (`koi board`). Ele nunca prepara um projeto nem grava configurações do Yokai. Veja [Instalação](/docs/koi/install).
+Versões anteriores traziam um executável `koi` que preparava projetos. Esse comando foi removido, sem camada de compatibilidade. Desde o 1.0 alpha existe um novo executável `koi`, com outra função: ele instala a skill Junji e o Yokai (`koi setup`), atualiza os dois (`koi update`), confere a instalação (`koi doctor`) e move os cartões do quadro (`koi board`). Ele nunca prepara um projeto nem grava configurações do Yokai. Veja [Instalar](/docs/koi/install).
 
 ## O que mudou nos comandos
 

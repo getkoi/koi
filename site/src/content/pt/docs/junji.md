@@ -10,9 +10,9 @@ Use para trabalhos que não cabem em um chat: uma migração, um port, uma refat
 
 ## Por onde começar
 
-- [Instalação](/docs/koi/install) adiciona a skill ao seu agente.
-- [Tutorial: uma execução completa do Junji](/docs/junji/guide) leva uma mudança pequena da ideia até a execução encerrada.
-- [Primeira execução](/docs/koi/quickstart) planeja uma mudança em um repositório existente e executa a primeira fase.
+- [Instalar](/docs/koi/install) adiciona a skill ao seu agente.
+- [Uma execução completa do Junji](/guias/junji-run) leva uma mudança pequena da ideia até a execução encerrada.
+- [Primeira execução](/guias/first-run) planeja uma mudança em um repositório existente e executa a primeira fase.
 
 ## Como uma execução avança
 
@@ -33,7 +33,7 @@ Use para trabalhos que não cabem em um chat: uma migração, um port, uma refat
 - As diretrizes permanentes em `CONTEXT.md`, como "faça commit local, nunca faça push", são seguidas à risca.
 - O `consolidate` nunca roda sem uma pessoa pedir.
 
-As cartas abaixo cobrem todos os verbos. [Tutorial: uma execução completa do Junji](/docs/junji/guide) usa oito deles em uma mudança. [Trabalho entre sessões](/docs/architecture/sessions) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
+As cartas abaixo cobrem todos os verbos. [Uma execução completa do Junji](/guias/junji-run) usa oito deles em uma mudança. [A memória fica no repositório](/docs/architecture/files) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
 
 ## Próximas cartas
 

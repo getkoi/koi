@@ -1,6 +1,6 @@
 ---
 title: Set up an agent
-description: "Install the agent Yokai drives, sign in and pick a model. The same steps cover Claude Code, Codex, Cursor, OpenCode and Google Antigravity."
+description: "Install the agent Yokai drives, sign in and pick a model. The page covers Claude Code, Codex, Cursor, OpenCode and Google Antigravity, and shows where koi installs each one from."
 order: 17
 kind: how-to
 ---
@@ -9,29 +9,66 @@ Yokai drives a coding agent over the Agent Client Protocol (ACP). The steps are 
 
 If you only use Junji in your agent's chat, skip this page: any agent that loads skills works.
 
-## Choose the agent
+## The tested agents
 
-| Agent | Name in `.koi/yokai.yml` and `--agent` | ACP binary on `PATH` |
-| --- | --- | --- |
-| Claude Code | `claude` (the default) | `claude-agent-acp` |
-| Codex | `codex` | `codex-acp` |
-| Cursor | `cursor` | `cursor-agent` (run as `cursor-agent acp`) |
-| OpenCode | `opencode` | `opencode` (run as `opencode acp`) |
-| Google Antigravity | `antigravity` | None: it comes from koi only |
+| Agent | Name in `.koi/yokai.yml` and `--agent` | ACP binary on `PATH` | Registry id |
+| --- | --- | --- | --- |
+| Claude Code | `claude` (the default) | `claude-agent-acp` | `claude-acp` |
+| Codex | `codex` | `codex-acp` | `codex-acp` |
+| Cursor | `cursor` | `cursor-agent` (run as `cursor-agent acp`) | `cursor` |
+| OpenCode | `opencode` | `opencode` (run as `opencode acp`) | `opencode` |
+| Google Antigravity | `antigravity` | None: it comes from koi only | `antigravity-acp` |
 
 Google's agent is Antigravity. Gemini CLI is not one of Yokai's agents, although `koi setup` can give it the Junji skill.
 
-Other ids from the ACP registry also work, for example `--agent goose`, but koi does not test them. See [Agent registry](/en/docs/koi/agent-registry).
+Any other id from the [ACP registry](https://agentclientprotocol.com) also works, for example `--agent goose`. koi labels that agent **unverified**: it may work, but koi does not test it.
+
+## Where Yokai finds the agent
+
+For each agent name, Yokai looks on your `PATH` first, then in the koi installs. The binary on your `PATH` wins, and nothing koi installed replaces it.
+
+<figure class="diagram" aria-labelledby="dg-find-caption">
+<figcaption id="dg-find-caption">Your PATH first, then koi</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-find-caption">
+<svg viewBox="0 0 560 296" width="560" height="296" role="img" aria-labelledby="dg-find-title dg-find-desc">
+<title id="dg-find-title">The order in which Yokai looks for the agent</title>
+<desc id="dg-find-desc">From the agent name, Yokai looks for the ACP binary on your PATH. If it is found, Yokai starts the agent. If it is not found, Yokai looks for an install made with koi agents install and, if it is found, starts the agent. With neither, the run stops before the first turn with the message not installed.</desc>
+<defs><marker id="dg-find-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">Agent name</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-find-head)"/>
+<rect class="dg-box" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="48">Your PATH</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-find-head)"/>
+<text class="dg-note" x="380" y="8">found</text>
+<rect class="dg-box is-solid" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="480" y="48">Starts the agent</text>
+<path class="dg-line" d="M280 76V132" marker-end="url(#dg-find-head)"/>
+<text class="dg-note is-end" x="264" y="104">not found</text>
+<rect class="dg-box" x="200" y="136" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="160">koi install</text>
+<path class="dg-line" d="M364 160H480V76" marker-end="url(#dg-find-head)"/>
+<text class="dg-note" x="420" y="144">found</text>
+<path class="dg-line" d="M280 188V228" marker-end="url(#dg-find-head)"/>
+<text class="dg-note is-end" x="264" y="208">not found</text>
+<rect class="dg-box" x="200" y="232" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="256">Run stops</text>
+<text class="dg-note is-start" x="376" y="256">not installed</text>
+</svg>
+</div>
+</figure>
+
+With neither, the run stops before the first turn with "not installed" and the command to fix it, for example `koi agents install claude`. A run never downloads, installs or upgrades an agent: you do that, with `koi agents`.
 
 ## 1. Install
 
-If the agent's ACP binary is already on your `PATH`, Yokai uses it and you can skip this step. If it is not, install it with koi:
+If the agent's ACP binary is already on your `PATH`, skip this step. If it is not, install it with koi:
 
 ```bash
 koi agents install claude    # or codex, opencode, antigravity
 ```
 
-koi downloads the version the ACP registry publishes and checks its checksum before recording the install.
+koi downloads the version the ACP registry publishes and [checks its checksum](#how-koi-checks-what-it-installs) before recording the install.
 
 Cursor is the exception. It publishes no checksum, so `koi agents install cursor` refuses. Install the [Cursor](https://cursor.com/docs) CLI yourself so that `cursor-agent` is on your `PATH`.
 
@@ -57,7 +94,7 @@ yokai doctor --probe
 
 Without `--probe`, `yokai doctor` only says whether the API key for Claude Code or Codex is set. For OpenCode it always reminds you to sign in, because it can see the providers only with a turn.
 
-## Antigravity sign-in
+### Antigravity sign-in
 
 Antigravity reads its sign-in method from `~/.gemini/antigravity-acp/settings.json`. Until you choose one, a run stops before the first turn with "needs a login" and the list of methods.
 
@@ -118,10 +155,95 @@ See [Sign the agent in](/en/docs/yokai/sandbox#sign-the-agent-in).
 
 The cockpit's context meter and the spending ceilings depend on what the agent reports:
 
-- Claude Code sends usage while it works, so the meter updates live. It reports cost, so `--max-cost` works as a ceiling.
-- OpenCode reports usage at the end of each turn, which is why the meter can show `usage at turn end` during a turn. It also reports cost.
-- Cursor sends no live usage. The cockpit header shows `waiting` and the meter shows the model's declared window, and both are normal.
-- Antigravity reports tokens, but in our test it reported no cost. Use `--max-tokens` as the ceiling.
+| Agent | Context usage | Spending ceiling |
+| --- | --- | --- |
+| Claude Code | Live, while it works | Reports cost: use `--max-cost` |
+| OpenCode | At the end of each turn. During a turn, the meter can show `usage at turn end` | Reports cost: use `--max-cost` |
+| Cursor | None live. The header shows `waiting` and the meter shows the model's declared window. Both are normal | |
+| Google Antigravity | Reports tokens | Reported no cost in our test: use `--max-tokens` |
+
+## The koi agents commands
+
+| Command | What it does |
+| --- | --- |
+| `koi agents list` | Lists the verified and unverified agents, where each one resolves, and whether an update exists |
+| `koi agents install claude` | Installs one or more agents, by alias or by registry id |
+| `koi agents update` | Updates every agent koi installed, or only the one you name |
+| `koi agents remove claude` | Forgets an install and deletes its files |
+
+`list` reads the registry from a cache that lasts 6 hours, and `--refresh` fetches it now. Without a network, it uses the cached copy and says so. `install` and `update` always fetch the registry first.
+
+`koi doctor` and `yokai doctor` show where each agent resolves: your `PATH` or the koi install. They also show its version, whether it is verified, and whether the cached registry has a newer version. They never use the network for that.
+
+## How koi checks what it installs
+
+koi never installs code it cannot check. Without a checksum to compare against, it refuses the install and says why.
+
+<figure class="diagram" aria-labelledby="dg-install-caption">
+<figcaption id="dg-install-caption">No checksum, no install</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-install-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-install-title dg-install-desc">
+<title id="dg-install-title">The path of an install with koi agents install</title>
+<desc id="dg-install-desc">koi reads the version from the ACP registry, downloads the release over HTTPS and checks its checksum. If the checksum matches, koi installs the agent. If there is no checksum, koi refuses the install.</desc>
+<defs><marker id="dg-install-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">ACP registry</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-install-head)"/>
+<rect class="dg-box" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="48">Downloads release</text>
+<text class="dg-note" x="280" y="8">HTTPS only</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-install-head)"/>
+<rect class="dg-box is-solid" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="480" y="48">Checks checksum</text>
+<path class="dg-line" d="M520 76V132" marker-end="url(#dg-install-head)"/>
+<text class="dg-note is-end" x="504" y="112">matches</text>
+<path class="dg-line" d="M440 76V96H280V132" marker-end="url(#dg-install-head)"/>
+<text class="dg-note is-end" x="264" y="112">no checksum</text>
+<rect class="dg-box" x="200" y="136" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="160">Refuses</text>
+<rect class="dg-box" x="400" y="136" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="160">Installs</text>
+</svg>
+</div>
+</figure>
+
+| What the agent publishes | How koi checks it |
+| --- | --- |
+| A binary archive with a sha256 in the registry | Compares the archive with that sha256 |
+| A GitHub release asset, with no sha256 in the registry | Uses the sha256 digest GitHub publishes for the asset |
+| An npm package | Installs the exact registry version, with install scripts turned off. Records the package integrity from npm's lockfile and refuses if there is none |
+| No checksum | Refuses. Cursor is in this case today: install `cursor-agent` yourself and Yokai uses it from your `PATH` |
+| Only `uvx` (Python) | Refuses. koi cannot check these packages yet |
+
+Downloads are HTTPS only. koi unpacks zip, tar.gz and tar.bz2 archives and plain binaries.
+
+It never runs an installer (`.dmg`, `.pkg`, `.msi`, `.exe`) or an install script, and it refuses archive entries that would land outside the agent's folder.
+
+## Where installs live
+
+```text
+~/.local/share/koi/agents/      # or $XDG_DATA_HOME/koi/agents, or $KOI_AGENTS_DIR
+  claude-acp/
+    installed.json              # id, version, command, checksum, install date
+    v_0.114.0/                  # the unpacked release
+```
+
+Each install is unpacked in a staging folder, then moved into place in one step, and `installed.json` is written last. So an interrupted install leaves no half-installed version.
+
+While a run uses a version, `koi agents update` and `koi agents remove` keep its files and say so. The next update or remove cleans them up.
+
+`KOI_AGENTS_DIR` points koi and Yokai at another folder, for example a throwaway one in CI.
+
+## Moving from earlier versions
+
+Earlier versions had a fixed recipe per agent. Claude Code and Codex fell back to `npx -y @agentclientprotocol/<adapter>` with no version, so a run could download new code.
+
+| Your situation | What changes |
+| --- | --- |
+| The adapter is on your `PATH` | Nothing. `claude-agent-acp`, `codex-acp`, `cursor-agent` and `opencode` keep working as before |
+| Claude Code or Codex without the adapter on `PATH` | The run now stops with "not installed". Run `koi agents install claude` (or `codex`) once |
+| Settings in `.koi/yokai.yml` | They keep working. `agent: claude` and the other names are the same aliases |
+| Sandbox images | They do not use the registry. The Dockerfile Yokai scaffolds installs `claude-agent-acp` and `codex-acp` with npm, and the sandbox checks for `claude-agent-acp` instead of `npx`. An image you built earlier for Claude Code needs `npm install -g @agentclientprotocol/claude-agent-acp` added |
 
 ## If it does not work
 
@@ -136,4 +258,4 @@ The cockpit's context meter and the spending ceilings depend on what the agent r
 | "Upgrade your plan to continue" in the stream, and the phase stops advancing | Your Cursor plan has no usage left. Cursor reports a normal turn, so Yokai sees a turn that changed nothing |
 | Sign-in works on the host and fails in an Apple VM | Sign in inside the VM, as in step 4 |
 
-Other setup problems are in [Setup problems](/en/docs/koi/troubleshooting).
+Other setup problems are in [Install](/en/docs/koi/install#what-can-go-wrong).

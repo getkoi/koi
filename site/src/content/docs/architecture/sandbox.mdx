@@ -1,13 +1,11 @@
 ---
 title: "Sandbox mode"
-description: "In sandbox mode the host yokai starts a Linux VM and runs a second yokai inside it. The agent and the sensors run in the VM, and your repository is mounted at the same path."
-order: 90
+description: "In sandbox mode, the yokai on your host starts a Linux VM and runs a second yokai inside it. The agent and the sensors run in the VM, and your repository is mounted at the same path."
+order: 80
 kind: explanation
 ---
 
-## Why a sandbox
-
-The agent acts without asking for confirmation: it may run any command. A sandbox limits what that can reach and gives every run the same tools, defined in a file your repository owns. The next person who clones the repository can build the same environment.
+The agent acts without asking for confirmation, so it may run any command. A sandbox limits what that can reach, and it gives every run the same tools, defined in a file your repository owns. The next person who clones the repository can build the same environment.
 
 Sandbox mode is optional. Without it, Yokai runs on your machine with whatever is installed there.
 
@@ -47,33 +45,31 @@ Two `yokai` processes take part. The one you start on the host is the launcher. 
 </div>
 </figure>
 
-When `sandbox.enabled` is true and you did not pass `--host`, the launcher:
+When `sandbox.enabled` is true and you did not pass `--host`, the launcher does four things:
 
-1. Creates the named sandbox from your image if it does not exist. The name defaults to `yokai-<repository folder>`.
-2. Copies a Linux build of `yokai` into the VM: `/home/agent/.local/bin/yokai` with Docker Sandboxes, `/usr/local/bin/yokai` with Apple Container.
-3. Runs `.koi/sandbox-setup.sh` once, if it exists, and records that it ran.
-4. Starts the inner `yokai` with `YOKAI_SANDBOX_INNER=1`, forwarding your launch flags. That variable stops the inner process from starting another sandbox or opening setup.
+1. **Creates the sandbox** from your image, if it does not exist. The name defaults to `yokai-<repository folder>`.
+2. **Copies a Linux build of `yokai`** into the VM: `/home/agent/.local/bin/yokai` with Docker Sandboxes, `/usr/local/bin/yokai` with Apple Container.
+3. **Runs `.koi/sandbox-setup.sh`** once, if it exists, and records that it ran.
+4. **Starts the inner `yokai`** with `YOKAI_SANDBOX_INNER=1` and your launch flags. That variable stops the inner process from starting another sandbox or opening setup.
 
-The repository is mounted read-write at the same absolute path as on the host. Changes the agent makes inside the VM land in your checkout directly. The VM can reach the network.
+The repository is mounted read-write at the same absolute path as on the host, so the agent's changes land in your checkout directly. The VM can reach the network.
 
 ## Backends
 
 | Backend | Setting | Host tool | Notes |
 | --- | --- | --- | --- |
 | Docker Sandboxes | `backend: docker` (default) | `sbx`, with Docker Desktop running | Credentials can come from the host through `sbx secret` |
-| Apple Container | `backend: apple` | `container`, macOS 26 on Apple silicon | Defaults to 8 GB of memory and 4 CPUs; you sign the agent in inside the VM |
+| Apple Container | `backend: apple` | `container`, on macOS 26 with Apple silicon | Defaults to 8 GB of memory and 4 CPUs. You sign the agent in inside the VM |
 
-## The image
+## What goes into the VM
 
-The image is built from `.koi/Dockerfile.sandbox`, a file in your repository. It must install the coding agent you configured and every tool your sensors call, because Yokai does not install agents for you.
+| Piece | Where it comes from |
+| --- | --- |
+| The image | `.koi/Dockerfile.sandbox`, a file in your repository. It must install the coding agent you configured and every tool your sensors call, because Yokai does not install agents for you |
+| One-time setup | `.koi/sandbox-setup.sh`, for setup the image cannot do. Prefer the Dockerfile |
+| The Linux `yokai` | The same version as the host binary, so both supervisors are identical. The launcher uses a path you set or a cached copy, and otherwise downloads it from the GitHub release and checks its `.sha256` |
 
-`.koi/sandbox-setup.sh` is an escape hatch for setup the image cannot do. Prefer the Dockerfile. [Sandboxes](/en/docs/yokai/sandbox#prepare-the-image) shows how to build the image and what setup saves.
-
-## Linux binaries
-
-The VM needs a Linux `yokai` of the same version as the host binary, which keeps the supervisor inside the VM identical to the one on the host. The launcher copies that binary into the VM: it uses a path you set or a cached copy, and otherwise downloads it from the GitHub release and checks its `.sha256`.
-
-`yokai doctor` reports which copy the next launch will use. The full search order is in [Sandboxes](/en/docs/yokai/sandbox#linux-binaries).
+`yokai doctor` reports which Linux binary the next launch will use. [Sandboxes](/en/docs/yokai/sandbox#prepare-the-image) shows how to build the image, and lists the [search order for the binary](/en/docs/yokai/sandbox#linux-binaries).
 
 ## Gate review and the environment
 
@@ -81,9 +77,11 @@ Sensors are reviewed in the environment they will run in. That is why switching 
 
 ## What can go wrong
 
-- `opencode not found` inside the VM. The image does not install the agent. Add it to the Dockerfile, rebuild and recreate the sandbox.
-- The image changed but the tools did not. An existing sandbox keeps its old filesystem. Recreate it through setup, or remove it with `sbx rm` (Docker) or `container stop` and `container rm` (Apple).
-- `no release asset at …` or `could not download …`. The launcher could not fetch the Linux `yokai`. Check the network, or set `YOKAI_LINUX_BINARY` to a Linux build.
-- The host login works and the VM login fails. With Apple Container, sign in inside the VM, for example `container exec -it yokai-daylist opencode` and then `/connect`.
+| What you see | What to do |
+| --- | --- |
+| `opencode not found` inside the VM | The image does not install the agent. Add it to the Dockerfile, rebuild, and recreate the sandbox |
+| The image changed but the tools did not | An existing sandbox keeps its old filesystem. Recreate it through setup, or remove it with `sbx rm` (Docker) or `container stop` and `container rm` (Apple) |
+| `no release asset at …` or `could not download …` | The launcher could not fetch the Linux `yokai`. Check the network, or set `YOKAI_LINUX_BINARY` to a Linux build |
+| The host login works and the VM login fails | With Apple Container, sign in inside the VM, for example `container exec -it yokai-daylist opencode` and then `/connect` |
 
 To run one launch on the host anyway, use `yokai --host`. [Sandboxes](/en/docs/yokai/sandbox) is the step-by-step guide.

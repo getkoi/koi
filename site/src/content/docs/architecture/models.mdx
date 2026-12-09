@@ -1,24 +1,24 @@
 ---
 title: "Model tiers"
 description: "Yokai does not pin one model for the whole run. Each phase gets a capability tier, each tier lists agent and model candidates in order, and each turn takes the first candidate that opens."
-order: 80
+order: 70
 kind: explanation
 ---
 
-## Why tiers
+Renaming a field and redesigning a state machine do not need the same model. A tier says how much capability a phase needs, and your settings map each tier to concrete agents and models. When a provider changes its lineup, you edit one list in `.koi/yokai.yml` instead of every phase.
 
-Renaming a field and redesigning a state machine do not need the same model. A tier describes how much capability a phase needs. Your settings map each tier to concrete agents and models. When a provider changes its lineup, you edit one list in `.koi/yokai.yml` instead of every phase.
-
-Junji alone does not use tiers. When you run `/junji next`, the phase runs with whatever agent and model you have open.
+Junji alone does not use tiers. With `/junji next`, the phase runs with whatever agent and model you have open.
 
 ## The pieces
 
-- Tier: one of four bands, `low`, `medium`, `high` or `ultra`. `medium` is the default.
-- Phase assessment: the tier chosen for one phase, with a one-line reason, approved by a human. On a JSON board it sits on the card as `"yokai": {"model-tier": "high", "reason": "..."}`.
-- Candidate: one agent with an optional model, effort and speed, such as `{agent: claude, model: opus}`. A tier holds an ordered list of candidates; the first is preferred.
-- Role: the kind of turn. Plan, coder, judge and seal use the phase tier unless you lift them. Repair, fix and triage (Diagnose) use `ultra` unless you set otherwise.
+| Piece | What it is |
+| --- | --- |
+| Tier | One of four bands: `low`, `medium`, `high`, or `ultra`. The default is `medium` |
+| Phase assessment | The tier chosen for one phase, with a one-line reason, approved by a human. On a JSON board it sits on the card as `"yokai": {"model-tier": "high", "reason": "..."}` |
+| Candidate | One agent with an optional model, effort, and speed, such as `{agent: claude, model: opus}`. A tier holds an ordered list of candidates, and the first is preferred |
+| Role | The kind of turn. Plan, coder, judge, and seal use the phase tier unless you lift them. Repair, fix, and triage (Diagnose) use `ultra` unless you set otherwise |
 
-A tier is a band, not a model. Yokai treats model IDs as opaque strings that the agent supplies; it never interprets them.
+A tier is a band, not a model. Yokai treats model IDs as opaque strings that the agent supplies.
 
 ## How a turn picks its candidate
 
@@ -49,12 +49,18 @@ A tier is a band, not a model. Yokai treats model IDs as opaque strings that the
 </div>
 </figure>
 
-1. If you launched with `--agent`, `--model` or `--effort`, Yokai builds one candidate from those flags and skips the rest of this list.
-2. Otherwise it finds the role's tier: `roles.<role>.tier` if set, else the phase tier for plan, coder, judge and seal, else `ultra` for repair, fix and triage.
-3. It walks that tier's candidate list when the turn opens. If a candidate cannot open a session because it is unreachable, rate limited or unstable, Yokai writes a skip row to `ledger.jsonl` and tries the next one for the same turn.
-4. A skipped candidate is not tried again until `tiers.retry_after_secs` passes (3600 seconds by default). If every candidate is skipped, the run halts.
+1. **Launch flags win.** If you launched with `--agent`, `--model`, or `--effort`, Yokai builds one candidate from those flags and skips the rest of this list.
+2. **The role's tier.** Otherwise it uses `roles.<role>.tier` if set. Without it, plan, coder, judge, and seal take the phase tier, and repair, fix, and triage take `ultra`.
+3. **The candidate walk.** Yokai walks that tier's list when the turn opens. If a candidate cannot open a session because it is unreachable, rate limited, or unstable, Yokai writes a skip row to `ledger.jsonl` and tries the next one for the same turn.
+4. **The cooldown.** A skipped candidate is not tried again until `tiers.retry_after_secs` passes, which is 3600 seconds by default. If every candidate is skipped, the run halts.
 
-A red test or a Build that does not converge is the work failing, not a reason to switch candidates. A missing effort or speed option is a notice, not a skip. An agent that dies mid-turn is an interrupt; the turn can reattach.
+Not every failure is a reason to switch candidates:
+
+| What happens | How Yokai treats it |
+| --- | --- |
+| A red test, or a Build that does not converge | The work failed. The candidate stays |
+| A missing effort or speed option | A notice. The turn runs |
+| The agent dies mid-turn | An interrupt. The turn can reattach |
 
 ## Example settings
 
@@ -87,15 +93,31 @@ With this file, a `medium` phase codes with Sonnet and is reviewed by Opus. If t
 
 ## Who chooses the tier
 
-With one model for every tier there is nothing to choose: phases need no tier, setup has no Phases step, and headless startup does not ask for one.
+With one model for every tier there is nothing to choose. Phases need no tier, setup has no Phases step, and headless startup does not ask for one.
 
-When your tiers use different models, each unfinished phase needs a tier and a reason. In the Phases step of setup, Use defaults fills Medium where a tier is missing, and Propose with the agent asks your agent for a tier and a reason per phase. The optional `/yokai assess` helper does the same from chat. You approve with Approve and continue. A saved, complete choice is authoritative: Yokai does not ask again at the next launch or check it against a hash. Reconsider it yourself when a phase's scope changes. With different models per tier, headless startup stops if a phase has no tier or no reason.
+When your tiers use different models, each unfinished phase needs a tier and a reason. The Phases step of setup gives you two ways to fill them, and the optional `/yokai assess` helper does the same from the chat.
 
-A rough guide: `low` for mechanical edits with clear checks, `medium` for bounded work with good tests, `high` for cross-module changes and migrations, `ultra` for tightly coupled work where another failed attempt is expensive. [Agents and models](/en/docs/yokai/models) suggests concrete models.
+| Option | What it does |
+| --- | --- |
+| Use defaults | Fills Medium where a tier is missing |
+| Propose with the agent | Asks your agent for a tier and a reason per phase |
+
+You approve with Approve and continue. A saved, complete choice is authoritative: Yokai does not ask again at the next launch, so reconsider it yourself when a phase's scope changes. A headless launch stops if a phase has no tier or no reason.
+
+| Tier | A rough guide |
+| --- | --- |
+| `low` | Mechanical edits with clear checks |
+| `medium` | Bounded work with good tests |
+| `high` | Cross-module changes and migrations |
+| `ultra` | Tightly coupled work where another failed attempt is expensive |
+
+[Agents and models](/en/docs/yokai/models) suggests concrete models.
 
 ## What can go wrong
 
-- `missing or incomplete phase assessment`. Your tiers use different models and a phase has no `model-tier` or no `reason`. Open `yokai setup` and complete the Phases step.
-- `tiers.medium must list at least one candidate`. A band is an empty list. Add a candidate or rerun setup.
-- Every candidate skipped. The agent is logged out or out of quota. Fix the login, or wait for `retry_after_secs`.
-- A notice like `effort ... exposes no ... selection`. The turn still runs, but the candidate sets `effort` on an agent that has no reasoning selector, often Cursor. Remove `effort` from that candidate.
+| Message | What to do |
+| --- | --- |
+| `missing or incomplete phase assessment` | Your tiers use different models, and a phase has no `model-tier` or no `reason`. Complete the Phases step in `yokai setup` |
+| `tiers.medium must list at least one candidate` | A band is an empty list. Add a candidate or rerun setup |
+| Every candidate skipped | The agent is logged out or out of quota. Fix the login, or wait for `retry_after_secs` |
+| A notice such as `effort ... exposes no ... selection` | The candidate sets `effort` on an agent with no reasoning selector, often Cursor. The turn still runs. Remove `effort` from that candidate |

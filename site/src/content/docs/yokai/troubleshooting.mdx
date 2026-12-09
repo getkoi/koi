@@ -1,11 +1,11 @@
 ---
-title: Run troubleshooting
+title: Run problems
 description: "Look up a message or symptom from a Yokai run and find the cause and the fix: gate and contract misses, Build, recovery, timeouts and sandboxes."
-order: 70
+order: 120
 kind: how-to
 ---
 
-Start with `yokai doctor --probe` at the repository root. For installation and first-run problems, see [Setup problems](/en/docs/koi/troubleshooting).
+Start with `yokai doctor --probe` at the repository root. Then find your halt code in the first table, or your message in the tables after it. For installation and first-run problems, see [Setup problems](/en/docs/koi/install#what-can-go-wrong).
 
 ## Halt codes
 
@@ -29,13 +29,13 @@ Every halt has a halt code. `yokai --json` prints it on the last line of stdout,
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
 | Missing or incomplete phase assessment | Your tiers use different models and a card has no `yokai.model-tier` or no `yokai.reason` | Approve tiers in `yokai setup` or with `/yokai assess` |
-| Gate review changed or missing | The bar, a sensor or the environment changed, or an old receipt needs migration | `yokai migrate` for an old receipt; otherwise review the checks in `yokai setup` |
+| Gate review changed or missing | The bar, a sensor or the environment changed, or an old receipt needs migration | `yokai migrate` for an old receipt. Otherwise review the checks in `yokai setup` |
 | Smoke review fails with a script error | Bad syntax, wrong working directory, missing tool | Fix the script or the environment and test again. Keep real product failures as they are |
 | Gate red on every phase | A check that always fails | Run each script with `bash .koi/sensors/NN-name.sh` and fix what it reports. See [Sensors](/en/docs/yokai/sensors) |
 | `gate red after phase P2 (sensor …)` though Build was green | Seal changed product code, or a test is flaky | The card is back to `todo` and `nextAction` is `/junji next`. Fix the cause and relaunch. Seal's commit stays |
 | `phase P2 marked done but produced no commit` | The agent marked the card and did not commit | With recovery on, Repair commits if the gate is green |
-| `phase P2 left uncommitted changes` | Build output or a stray file in the tree | Repair ignores regenerable noise; commit or delete anything else yourself |
-| `phase P2 made no progress in 2 runs` | A stall | Recovery diagnoses it; or split the phase with `/junji refine` |
+| `phase P2 left uncommitted changes` | Build output or a stray file in the tree | Repair ignores regenerable noise. Commit or delete anything else yourself |
+| `phase P2 made no progress in 2 runs` | A stall | Recovery diagnoses it. Or split the phase with `/junji refine` |
 | Halt at a gated phase | Gated phases never run by default | Review it, then relaunch with `--allow-gated` |
 | `Both BOARD.json and BACKLOG.md exist` | Two progress files | Keep the one the run uses |
 
@@ -43,28 +43,28 @@ Every halt has a halt code. `yokai --json` prints it on the last line of stdout,
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| Halt before Seal with `FEEDBACK.md` present | Build did not converge and recovery is off | Read `.koi/run/FEEDBACK.md`; fix the plan or code; or set `recovery: true` |
+| Halt before Seal with `FEEDBACK.md` present | Build did not converge and recovery is off | Read `.koi/run/FEEDBACK.md`. Fix the plan or code. Or set `recovery: true` |
 | Diagnose keeps granting Build | The sensors stay red | Read `.koi/run/saves/`. Fix the plan or the check. Use `--max-cost` for unattended runs |
 | The judge never runs | Expected while any sensor is red | Fix what the sensors report first |
 | Judge blocks repeatedly | A real problem, or a preference the coder does not know | Fix the finding, or write the rule into a skill or a `build.guides` file |
 | Repair skipped | `recovery: false` | Turn recovery on, or commit by hand |
 | Seal held the commit: possible secret (`## Seal: possible secret` in `.koi/run/FEEDBACK.md`, then `phase P2 made no progress in 2 runs`) | Seal found a credential pasted into the code in the staged changes. It commits nothing and leaves the card in `sealing` | Nothing with recovery on: Diagnose grants a Build that removes the value, then Seal commits. With recovery off, replace the value with a reference to configuration and relaunch. If the value was real, rotate it. See [Keeping credentials out of the commit](/en/docs/architecture/phases#keeping-credentials-out-of-the-commit) |
-| A reopened card lost its scope | Seal replaced the description with the outcome | The scope is in `.koi/run/phases/phase-NN-*.md`; Plan reuses it |
+| A reopened card lost its scope | Seal replaced the description with the outcome | The scope is in `.koi/run/phases/phase-NN-*.md`. Plan reuses it |
 
 ## Timeouts and quiet screens
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
 | `waiting on sensors…` and a quiet stream | A long check is running | Wait, or raise `sensor_timeout_secs` (default 900) |
-| `waiting` in the header, gauge idle with Cursor | Cursor sends no live usage | Normal; watch the stream |
+| `waiting` in the header, gauge idle with Cursor | Cursor sends no live usage | Normal. Watch the stream |
 | `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs` (default 1800). Yokai asked the agent to stop (`session/cancel`), waited up to 5 seconds, then ended the adapter | Raise it, or find why the agent hung |
-| Notice: `effort … exposes no … selection` | `effort` on an agent without a reasoning selector, often Cursor | Remove `effort` from that candidate; use `speed` or `session_options` |
+| Notice: `effort … exposes no … selection` | `effort` on an agent without a reasoning selector, often Cursor | Remove `effort` from that candidate. Use `speed` or `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` or `--max-tokens` | Raise or drop the flag |
 | Every candidate skipped | Quota or reachability problem on every candidate | Fix the agent, or wait `tiers.retry_after_secs` |
-| Notice: `max_tokens: the work is partial — continuing in the same session (1/2)` | The agent hit its output or request limit before finishing | Nothing; yokai asks it to continue, at most twice |
-| `the agent stopped on max_tokens again after 2 continuation(s) …` | Still partial after two continuations | The turn fails like any agent failure (`r` resumes); split the phase or raise the agent's own limit |
+| Notice: `max_tokens: the work is partial — continuing in the same session (1/2)` | The agent hit its output or request limit before finishing | Nothing. Yokai asks it to continue, at most twice |
+| `the agent stopped on max_tokens again after 2 continuation(s) …` | Still partial after two continuations | The turn fails like any agent failure (`r` resumes). Split the phase or raise the agent's own limit |
 | `stopping — sent session/cancel to the agent; waiting up to 11s …` | You pressed `x` (or `q`) during an agent turn | Wait for the clean stop, or press the key again to kill it at once |
-| `the agent did not stop in time — killed it` | The agent ignored `session/cancel` for 11 seconds | Nothing; the session is kept and `r` resumes |
+| `the agent did not stop in time — killed it` | The agent ignored `session/cancel` for 11 seconds | Nothing. The session is kept and `r` resumes |
 
 ## Agent start and login
 
@@ -72,9 +72,9 @@ If the agent is not installed, see [Set up an agent](/en/docs/koi/agents#if-it-d
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| `` `…` (the adapter for `…`) no longer exists; reinstall it `` | The installed agent was deleted after Yokai resolved it | `koi agents install <name>` again |
-| `` the agent adapter for `…` exited during startup ``, with `stderr:` lines | The adapter quit before the ACP handshake, often a missing login or a broken install | Read the `stderr:` lines; run the agent once by hand |
-| `` `…` needs a login before it can run … yokai stopped without retrying `` | The agent answered *authentication required*. yokai halts at once: no retry, no other candidate, no other agent | Log in through the agent itself (the message says how; see [agent login](/yokai/docs/cli#agent-login)), then run `yokai` again. The message lists the agent's login methods when it sends them |
+| `` `…` (the adapter for `…`) no longer exists. Reinstall it `` | The installed agent was deleted after Yokai resolved it | `koi agents install <name>` again |
+| `` the agent adapter for `…` exited during startup ``, with `stderr:` lines | The adapter quit before the ACP handshake, often a missing login or a broken install | Read the `stderr:` lines. Run the agent once by hand |
+| `` `…` needs a login before it can run … yokai stopped without retrying `` | The agent answered *authentication required*. yokai halts at once: no retry, no other candidate, no other agent | Log in through the agent itself (the message says how. See [agent login](/en/docs/koi/agents#2-sign-in)), then run `yokai` again. The message lists the agent's login methods when it sends them |
 | `` `…` refused to continue (stop reason: refusal) `` | The agent declined the task, and so did the next candidate (or there was none). No sensors ran and no repair was spent | Look for something in the phase plan or prompt the agent will not do, change it, run `yokai` again |
 | Notice: `skip … (unreachable: adapter not installed)`, `(… adapter exited during startup)`, `(unstable: timed out)` | The tier walk skipped a candidate for a typed startup reason | Fix that agent (`yokai doctor` shows each agent's handshake), or let the walk use the next one |
 | `the agent speaks ACP protocol version …` | The adapter speaks a protocol version other than ACP v1 | Update or pin the adapter to one that speaks v1 |
@@ -92,12 +92,12 @@ If the agent is not installed, see [Set up an agent](/en/docs/koi/agents#if-it-d
 | `image` mismatch | `sandbox.image` differs from the tag you built | Use the same tag in both places |
 | `chmod … /usr/local/bin/yokai: Operation not permitted` | The Apple image ends as a non-root user | End the Dockerfile as `root` |
 | Copy to `/home/agent/.local/bin` fails (Docker) | The final user cannot write there | Use the template's `agent` user |
-| `no release asset at …` or `could not download …` | The launcher could not download the Linux `yokai` for this version | Check the network, or set `YOKAI_LINUX_BINARY`; see [Sandboxes](/en/docs/yokai/sandbox#linux-binaries) |
+| `no release asset at …` or `could not download …` | The launcher could not download the Linux `yokai` for this version | Check the network, or set `YOKAI_LINUX_BINARY`. See [Sandboxes](/en/docs/yokai/sandbox#linux-binaries) |
 | Login works on the host, fails in the VM (Apple) | Apple VMs need their own login | `container exec -it yokai-<repo> opencode`, then `/connect` |
 | `sbx` secret errors | Not logged in, or a missing secret | `sbx login`, then `sbx secret set` |
 | Sandbox not created yet (probe warning) | Yokai has not run since you enabled the sandbox | Run `yokai` once, then the probe again |
-| Out of memory, slow VM (Apple) | VM too small | Raise `memory` and `cpus`, then recreate; size is fixed at creation |
-| Gatekeeper dialog about `mkfs.ext4` | Docker Sandboxes' bundled formatter on first `sbx create` | Start Docker Desktop first; approve only if you trust that `sbx` install |
+| Out of memory, slow VM (Apple) | VM too small | Raise `memory` and `cpus`, then recreate. Size is fixed at creation |
+| Gatekeeper dialog about `mkfs.ext4` | Docker Sandboxes' bundled formatter on first `sbx create` | Start Docker Desktop first. Approve only if you trust that `sbx` install |
 
 ## Working folder accidents
 
@@ -106,10 +106,10 @@ If the agent is not installed, see [Set up an agent](/en/docs/koi/agents#if-it-d
 | `BOARD.json` missing mid-run | An agent ran consolidate during a turn | Restore `.koi/run/` from Git |
 | Files at the repository root instead of `.koi/run/` | The agent ignored the path rule | Move them and relaunch |
 
-## Escalation checklist
+## If nothing here matches
 
-1. `yokai doctor --probe` from the repository root.
+1. Run `yokai doctor --probe` from the repository root.
 2. Run every `.koi/sensors/*.sh` by hand.
-3. Read the last line of `.koi/run/ledger.jsonl`, and `.koi/run/RECOVERY.md` and `saves/` if present.
-4. For Build failures, read `.koi/run/FEEDBACK.md`.
-5. Check [run flags](/en/docs/yokai/run) and [recovery](/en/docs/architecture/recovery).
+3. Read the last line of `.koi/run/ledger.jsonl`, then `.koi/run/RECOVERY.md` and `saves/` if they exist.
+4. For a Build failure, read `.koi/run/FEEDBACK.md`.
+5. Check the [flags of the launch](/en/docs/yokai/run#flags-for-one-launch) and how [recovery](/en/docs/architecture/recovery) works.

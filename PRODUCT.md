@@ -51,7 +51,7 @@ is at the root and English under `/en`. Every page exists in both languages with
 - **Landing.** Introduces the method through one example: the actual `.koi/run/` folder and the
   files the next agent reads. One first-run prompt to copy.
 - **Documentation** (`/docs`). The handbook for Koi, Junji and Yokai, with the twelve Junji verbs
-  as printed cards. Getting started is its First run topic (`/docs/koi/quickstart`); the old
+  as printed cards. Getting started is its First run topic (`/guias/first-run`); the old
   `/guia` and `/en/getting-started` addresses redirect there.
 - **Recipes** (`/receitas`, `/en/recipes`). Copyable sensor and sandbox recipes.
 - **Stories** (`/historias`, `/en/stories`). The author's field notes, with their illustrations.

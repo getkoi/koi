@@ -1,5 +1,5 @@
 import { published, sensorsTitle, storyTitle, waysTitle } from "../lib/site";
-import { paths, words, author, type Language } from "../lib/site";
+import { paths, words, author, authorSite, type Language } from "../lib/site";
 import { StoryTeaser } from "../ui/StoryTeaser";
 import {
   sensorsHtml,
@@ -62,7 +62,9 @@ export function Article({
         <h1>{s.title[lang]}</h1>
         <div className="byline">
           <img src="/authors/matheusps.webp" width="32" height="32" alt="" />
-          <a href={p.author}>{author}</a>
+          <a href={authorSite} target="_blank" rel="noopener noreferrer">
+            {author}
+          </a>
           <time dateTime={s.date}>{s.shown[lang]}</time>
         </div>
       </header>

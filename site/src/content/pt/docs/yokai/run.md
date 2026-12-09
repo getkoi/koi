@@ -1,121 +1,129 @@
-# Executar fases
+# Rodar as fases
 
-Comece uma execução com yokai ou yokai --once, defina limites para ela rodar sem ninguém olhando, continue depois de uma parada e leia o ledger para ver o que aconteceu.
+Inicie uma execução com yokai ou yokai --once, defina limites para ela rodar sem ninguém olhando, continue depois de uma parada e leia o ledger para ver o que aconteceu.
 
 ## Comece
 
-Na raiz de um projeto preparado:
+Na raiz do repositório de um projeto preparado:
 
 ```bash
-yokai --once     # executa uma fase e sai
-yokai            # executa fases até uma parada ou o fim do quadro
+yokai --once     # roda uma fase e sai
+yokai            # roda as fases até uma parada ou o fim do quadro
 ```
 
-Sem `--once`, o Yokai segue sozinho, uma fase depois da outra. Você não precisa ficar olhando. Quando precisa de você, ele para e mostra o motivo. Para rodar sem o cockpit, num servidor ou no CI, acrescente `--headless` ou veja [Rodar sozinho](/docs/koi/autonomous).
+Sem `--once`, o Yokai passa de uma fase à seguinte sozinho. Quando precisa de você, ele para e mostra o motivo.
 
-Quando os tiers usam modelos diferentes, cada cartão não concluído precisa de um tier revisado. O gate precisa de uma revisão que bata com os scripts atuais. Se faltar algum dos dois, uma execução interativa abre o [setup](/docs/yokai/preparation). Com `--headless`, ela para com uma mensagem.
+<figure class="diagram" aria-labelledby="dg-run-caption">
+<figcaption id="dg-run-caption">Três jeitos de uma execução pausar ou terminar</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-run-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-run-title dg-run-desc">
+<title id="dg-run-title">Como uma execução pausa ou termina</title>
+<desc id="dg-run-desc">Uma execução em andamento pode ficar parada, parar com um HALT ou terminar. Uma execução parada é retomada com a tecla r. Depois de um HALT, corrija a causa e rode de novo. Uma execução concluída é encerrada com junji consolidate.</desc>
+<defs><marker id="dg-run-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box is-solid" x="200" y="16" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="40">Em execução</text>
+<path class="dg-line" d="M280 68V96H80V116" marker-end="url(#dg-run-head)"/>
+<path class="dg-line" d="M280 96V116" marker-end="url(#dg-run-head)"/>
+<path class="dg-line" d="M280 96H480V116" marker-end="url(#dg-run-head)"/>
+<rect class="dg-box" x="0" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="144">Parada</text>
+<rect class="dg-box" x="200" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="144">HALT</text>
+<rect class="dg-box" x="400" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="144">Concluída</text>
+<text class="dg-note" x="80" y="184">r retoma</text>
+<text class="dg-note" x="280" y="184">corrija a causa e rode de novo</text>
+<text class="dg-note" x="480" y="184">/junji consolidate</text>
+</svg>
+</div>
+</figure>
 
-O Yokai para em um cartão com `"gated": true`. Para autorizar fases com aprovação só nesta execução:
+Se falta a revisão dos sensores ou o tier de uma fase, uma execução interativa abre o [setup](/docs/yokai/preparation). Para rodar sem o cockpit, em um servidor ou no CI, acrescente `--headless`. [Execução autônoma](/docs/koi/autonomous) trata desse modo e dos códigos de saída.
 
-```bash
-yokai --allow-gated
-```
+## Flags para uma execução
 
-As diretrizes permanentes do `CONTEXT.md` continuam valendo. Nada do que você faz no setup conta como essa autorização.
+| Flag | O que faz |
+| --- | --- |
+| `--allow-gated` | Autoriza fases com aprovação nesta execução. Sem ela, o Yokai para em um cartão com `"gated": true`. Nada do que você faz no setup vale como essa autorização, e as diretrizes permanentes do `CONTEXT.md` continuam valendo |
+| `--max-iters 3` | Iterações de Build por fase. Vence o `build.max_iters` |
+| `--max-cost 5.00` | Para antes de um turno quando a execução já gastou US$ 5 |
+| `--max-tokens 2000000` | O mesmo, em tokens, para agentes que não informam custo |
+| `--agent claude --model opus --effort high` | Fixa um candidato para todos os turnos e pula as [listas de tier](/docs/architecture/models) |
+| `--token-savings`, `--no-token-savings` | Liga ou desliga a [economia de tokens](#sessões-e-economia-de-tokens) nesta execução |
 
-## Limites para uma execução
+Os tetos de custo e de tokens só existem como flags. Antes de cada turno, o Yokai soma o ledger e para se o teto foi atingido, então um turno que já está rodando pode passar dele. Sem as duas flags, não há teto.
 
-```bash
-yokai --max-iters 3        # iterações de Build por fase
-yokai --max-cost 5.00      # para antes de um turno quando gastar US$ 5
-yokai --max-tokens 2000000 # o mesmo, em tokens, quando o agente não informa custo
-```
+O agente age sem pedir confirmação, e nenhuma configuração muda isso. A rede de segurança é o gate e o Git, então use uma [sandbox](/docs/yokai/sandbox) ou uma branch descartável se isso preocupa você. [Segurança e privacidade](/docs/koi/security) traz os detalhes.
 
-Os tetos de custo e de tokens só existem como flags. Antes de cada turno, o Yokai soma o ledger e para se o teto foi atingido. Um turno que já está rodando pode passar do teto. Deixe as duas de fora para não ter teto.
+## Pare uma execução
 
-`--max-iters` substitui o `build.max_iters` das configurações. A ordem é: padrões internos, depois `.koi/yokai.yml`, depois `.koi/run/yokai.yml`, depois as flags.
+O `x` no cockpit para a fase em andamento. Se o agente está no meio de um turno, o Yokai envia `session/cancel` e mostra `stopping…` por até 11 segundos, enquanto o agente para com cuidado. A sessão fica guardada, então o `r` continua de onde parou. Aperte `x` de novo para encerrar o agente na hora.
 
-## Fixe um agente para uma execução
+Sair funciona do mesmo jeito: o cockpit fica aberto até o agente parar, e `q` de novo força a saída.
 
-```bash
-yokai --agent claude --model opus --effort high
-```
+No modo headless, fechar o pipe de saída (`yokai --headless | head`) para a execução do mesmo jeito. O Yokai imprime um aviso no stderr, espera até 11 segundos pelo agente e sai com status 141.
 
-Essas flags montam um candidato para todos os turnos e ignoram as listas de tiers. Deixe-as de fora para usar os [tiers](/docs/architecture/models).
+## Depois de uma parada
 
-## Sem pedidos de permissão
+A execução continua a partir dos arquivos no disco, então uma parada não perde nada que já foi verificado. Não existe flag `--resume`: rodar de novo é o que faz a execução continuar.
 
-Atenção: o agente age sem pedir confirmação. O Yokai foi feito para execuções sem supervisão, então a rede de segurança é o gate e o Git, não os prompts. Use uma [sandbox](/docs/architecture/sandbox) ou um branch descartável se isso preocupa você. Turnos só de leitura (o juiz, o diagnóstico) só podem ler, buscar e fazer fetch.
+| O que aconteceu | O que fazer |
+| --- | --- |
+| Você parou uma fase com `x` | Aperte `r` no cockpit |
+| A execução parou com um HALT | Corrija a causa e rode de novo. [Consertar uma execução](/docs/koi/resume) mostra o caminho |
+| O terminal fechou ou a máquina reiniciou | Rode `yokai` de novo no mesmo repositório |
 
-Não há configuração de permissão. Se um script ainda passa `--permission`, tire a flag: o Yokai não a aceita mais. Uma chave `permission:` que sobrou no `yokai.yml` é ignorada com um aviso e some na próxima vez que o setup salvar. Veja [Segurança e privacidade](/docs/koi/security).
+O Yokai lê o status do cartão para saber onde está: um cartão `building` continua no Build, e um cartão `sealing` continua no Seal. Um turno interrompido pode se reconectar à sessão pelo `.koi/run/live-session.json`.
 
 ## Como um turno pode terminar
 
-Todo turno do agente termina com um motivo de parada. O Yokai age sobre ele sem perguntar ([ADR-0070](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0070-stop-reason-policy.md)):
+Todo turno do agente termina com um motivo de parada, e o Yokai age sobre ele sem perguntar.
 
 | Parada | O que acontece |
 | --- | --- |
 | Terminou (`end_turn`) | O turno está pronto |
-| Limite de saída ou de requisições (`max_tokens`, `max_turn_requests`) | O Yokai pede que o agente continue na mesma sessão, no máximo duas vezes. Se ainda ficar parcial, o turno falha com o motivo |
-| Recusa | O Yokai tenta uma vez o próximo candidato da faixa, numa sessão nova. Uma segunda recusa, ou a falta de outro candidato, para a execução com o motivo. Nenhuma verificação roda e nenhum reparo é gasto |
-| Cancelado | Você parou. A execução fica estacionada e `r` retoma |
-| Precisa de login | A execução para na hora, com os métodos de login do agente e como entrar. Sem nova tentativa e sem passar para outro agente |
-| Adaptador ausente, caiu ao iniciar, protocolo errado, tempo esgotado | O candidato é pulado com esse motivo e o próximo roda |
+| Limite de saída ou de requisições (`max_tokens`, `max_turn_requests`) | O Yokai pede que o agente continue na mesma sessão, no máximo duas vezes. Se o trabalho ainda ficar parcial, o turno falha com o motivo |
+| Recusa | O Yokai tenta uma vez o próximo candidato da faixa, em uma sessão nova. Uma segunda recusa, ou a falta de outro candidato, para a execução com o motivo. Nenhuma verificação roda e nenhum reparo é gasto |
+| Cancelado | Você parou. A execução fica estacionada, e o `r` retoma |
+| Precisa de login | A execução para na hora, com os métodos de login do agente e como entrar. Não há nova tentativa nem troca de agente |
+| Adaptador ausente, caiu ao iniciar, protocolo errado, tempo esgotado | O candidato é pulado com esse motivo, e o próximo roda |
 
 O `.koi/run/sessions.jsonl` registra o motivo de parada de cada turno e o título que o agente deu à sessão.
 
-## Pare uma execução
-
-`x` no cockpit para a fase em andamento. Quando o agente está no meio de um turno, o Yokai envia `session/cancel` e mostra `stopping…` por até 11 segundos enquanto o agente para com cuidado. A sessão fica guardada, então `r` continua de onde parou. Aperte `x` de novo para encerrar o agente na hora. Sair funciona igual: o cockpit fica aberto até o agente parar, e `q` de novo força ([ADR-0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md)).
-
-No modo headless, fechar o pipe de saída (`yokai --headless | head`) para a execução do mesmo jeito: o Yokai imprime um aviso no stderr, espera até 11 segundos pelo agente e sai com status 141.
-
-## Depois de uma parada
-
-A execução continua a partir dos arquivos no disco, então uma parada não perde nada que já foi verificado. Se você parou uma fase com `x`, aperte `r` no cockpit. Depois de um HALT, corrija a causa e rode de novo. Se fechou o terminal ou a máquina reiniciou, rode `yokai` de novo no mesmo repositório. Ele lê o status do cartão: um cartão `building` continua no Build, um cartão `sealing` continua no Seal. Um turno de agente interrompido pode se religar à sessão dele por meio de `.koi/run/live-session.json`.
-
-Não existe flag `--resume`. Rodar de novo é o que faz a execução continuar. Veja [Quando a execução para](/docs/koi/resume).
-
 ## Sessões e economia de tokens
 
-Por padrão, cada turno de agente ganha uma sessão nova e lê do disco o que precisa. Com a economia de tokens, uma fase mantém duas sessões: uma para planejar, codificar e selar, outra para as revisões. A última tela do `yokai setup` pergunta se você quer usá-la; as flags valem para uma execução.
+Por padrão, cada turno de agente ganha uma sessão nova e lê do disco o que precisa. Com a economia de tokens, uma fase mantém duas sessões: uma para planejar, codificar e fechar, e outra para as revisões. A última tela do `yokai setup` pergunta se você quer usar.
 
-```bash
-yokai --token-savings      # nesta execução
-yokai --no-token-savings   # anula um true salvo
-```
-
-A economia de tokens sempre roda o juiz e proíbe o agente de delegar a subagentes. A fase seguinte começa sessões novas. Veja [Configurar o Yokai](/docs/yokai/configuration#economia-de-tokens).
+[Configurar o Yokai](/docs/yokai/configuration#economia-de-tokens) lista o que o modo muda.
 
 ## Veja o que aconteceu
 
-`.koi/run/ledger.jsonl` tem uma linha por execução de fase:
+O `.koi/run/ledger.jsonl` tem uma linha por execução de fase:
 
 ```json
 {"phase":"P2","agent":"claude","model":"sonnet","session_id":"...","tokens":131526,"cost_usd":0.41,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"07fe780...","head_after":"7e534a0...","ended_at_unix":1790357649}
 ```
 
-Linhas de skip (`"kind": "skip"`) registram um candidato que não conseguiu abrir sessão. Os totais as ignoram.
+As linhas de skip (`"kind": "skip"`) registram um candidato que não conseguiu abrir uma sessão, e os totais as ignoram.
 
 ```bash
 jq -r 'select(.kind != "skip") | "\(.phase) gate=\(.gate_passed) commit=\(.commit_made) $\(.cost_usd // 0)"' .koi/run/ledger.jsonl
 jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.jsonl
 ```
 
-`.koi/run/sessions.jsonl` tem uma linha por turno de agente, com o ato, a iteração e o papel. O `consolidate` apaga os dois arquivos. Copie-os antes se quiser guardá-los fora do Git.
-
-No modo headless, o código de saída diz o resultado: `0` quando a execução avançou ou terminou, `2` em uma parada. O Yokai não manda notificações. Se quiser um alerta, ligue o código de saída ao seu ([receitas](/docs/koi/autonomous#receitas)).
+O `.koi/run/sessions.jsonl` tem uma linha por turno de agente, com o ato, a iteração e o papel. O `consolidate` apaga os dois arquivos, então copie antes se quiser guardá-los fora do Git.
 
 ## O que pode dar errado
 
 | Mensagem ou sintoma | O que fazer |
 | --- | --- |
-| A verificação inicial falha ao iniciar | Rode `yokai doctor --probe` |
+| A checagem inicial falha ao rodar | Rode `yokai doctor --probe` |
 | Avaliação de fase ausente ou incompleta | Aprove o tier e o motivo no `yokai setup` |
-| Parada em uma fase com aprovação | Esperado. Revise a fase e use `--allow-gated` se aprovar |
-| `cost ceiling reached` | Aumente ou retire `--max-cost` / `--max-tokens` |
-| `recovery did not resolve <fase> after 3 cycle(s)` | Leia `.koi/run/saves/` e o `FEEDBACK.md`, corrija o plano ou o código e rode de novo |
-| Todos os candidatos pulados | Corrija o login ou a cota do agente, ou espere `retry_after_secs` (3600 por padrão) |
+| Parada em uma fase com aprovação | É o esperado. Revise a fase e use `--allow-gated` se aprovar |
+| `cost ceiling reached` | Aumente ou tire o `--max-cost` ou o `--max-tokens` |
+| `recovery did not resolve <phase> after 3 cycle(s)` | Leia `.koi/run/saves/` e o `FEEDBACK.md`, corrija o plano ou o código e rode de novo |
+| Todos os candidatos foram pulados | Corrija o login ou a cota do agente, ou espere o `retry_after_secs` (3600 por padrão) |
 | Gate vermelho em toda fase | Rode cada sensor manualmente. Veja [Sensores](/docs/yokai/sensors) |
+| Um script falha em `--permission` | A flag foi removida, e o Yokai a recusa como opção desconhecida. Tire a flag dos seus scripts |
 
-Mais em [Diagnóstico da execução](/docs/yokai/troubleshooting).
+[Problemas na execução](/docs/yokai/troubleshooting) tem todas as mensagens.

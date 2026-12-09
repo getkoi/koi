@@ -1,26 +1,18 @@
-# Visão geral do sistema
+# Visão geral da arquitetura
 
-O Koi é um conjunto de ferramentas que guarda uma mudança longa de engenharia no repositório, não no chat. Esta página apresenta cada parte, o que ela controla e onde as partes se encontram.
+O Koi guarda uma mudança longa de engenharia no repositório, e não em um chat. Esta página dá nome a cada parte, diz o que ela controla e mapeia o resto da seção.
 
-## O problema que o Koi resolve
-
-Um agente de código esquece tudo quando o chat termina. Uma mudança que leva vinte sessões, como a migração de um framework, precisa de um lugar para guardar o plano, as decisões e o ponto a que se chegou. O Koi guarda tudo isso em arquivos dentro de `.koi/`, no seu repositório. Qualquer agente, em qualquer sessão, pode ler esses arquivos e continuar. É isso que permite a uma execução seguir sozinha, fase após fase.
+Um agente de código esquece tudo quando o chat termina. Uma mudança que leva vinte sessões precisa de um lugar para guardar o plano, as decisões e o ponto em que parou. O Koi guarda tudo isso em arquivos na pasta `.koi/` do repositório, então qualquer agente, em qualquer sessão, lê os arquivos e continua.
 
 ## As partes
 
-Koi é o nome do sistema inteiro, da convenção da pasta `.koi/` e do comando `koi`, que instala e confere tudo. O trabalho é feito por cinco partes.
-
-| Parte | O que é | Do que cuida |
+| Parte | O que é | O que controla |
 | --- | --- | --- |
-| koi | Um programa em Rust, o binário `koi`, instalado pelo `koi-installer.sh` | Instalar as skills e o `yokai` na mesma versão (`koi setup`), as atualizações (`koi update`), o diagnóstico (`koi doctor`) e os comandos de quadro que o Junji e os turnos do Yokai chamam (`koi board status`, `koi board move`) |
-| Junji | Uma skill que você instala no agente de código com `koi setup` | O método: os doze verbos, o plano, o quadro, as notas, os comandos de verificação em `CONTEXT.md` |
-| Yokai | Um programa em Rust, o binário `yokai` | A execução sem supervisão: escolher a próxima fase, executá-la por meio de um agente, conferir o resultado no disco, a recuperação, o cockpit |
-| Tori | Uma biblioteca em Rust dentro do Yokai | A conexão com o agente pelo Agent Client Protocol (ACP), um turno por vez ([Tori, o conector](/docs/architecture/tori)) |
-| O agente | Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity ou outro agente do registry ACP | Ler código, editar arquivos, rodar comandos, fazer commits |
-
-Você pode usar só o Junji. Digita `/junji next` no agente e ele executa uma fase enquanto você acompanha. O Yokai é opcional. Ele lê os mesmos arquivos e executa as fases por você, com um segundo turno de agente revisando cada mudança e scripts no disco decidindo se ela passou.
-
-Tudo isso fica em um repositório só, o [getkoi/koi](https://github.com/getkoi/koi): as skills em `skills/`, o Yokai e o Tori em `crates/`, este site em `site/` e os registros de decisão em `docs/adr/`. Cada versão sai com um número e uma tag só, então o koi 1.0.0, o Yokai 1.0.0 e as skills 1.0.0 saem do mesmo commit. O `koi` e o `yokai` são distribuídos como binários, ao lado de um arquivo `koi-skills.tar.gz` de onde o `koi setup` copia as skills. O `koi board` e o Yokai usam a mesma implementação do quadro.
+| koi | O binário `koi`, um programa em Rust | A instalação das skills e do `yokai` na mesma versão (`koi setup`), as atualizações, o diagnóstico (`koi doctor`) e os comandos do quadro (`koi board status`, `koi board move`) |
+| Junji | Uma skill no seu agente de código | O método: os doze verbos, o plano, o quadro, as notas e os comandos de verificação no `CONTEXT.md` |
+| Yokai | O binário `yokai`, um programa em Rust | A execução sem ninguém olhando: escolher a próxima fase, rodá-la por um agente, conferir o resultado no disco, a recuperação e o cockpit |
+| Tori | Uma biblioteca em Rust dentro do Yokai | A conexão com o agente pelo Agent Client Protocol (ACP), um turno por vez |
+| O agente | Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity ou outro agente do registry ACP | Ler o código, editar arquivos, rodar comandos e fazer commit |
 
 <figure class="diagram" aria-labelledby="dg-system-caption">
 <figcaption id="dg-system-caption">Duas formas de conduzir os mesmos arquivos</figcaption>
@@ -60,32 +52,32 @@ Tudo isso fica em um repositório só, o [getkoi/koi](https://github.com/getkoi/
 </div>
 </figure>
 
-O repositório é a única coisa que as partes compartilham. O Junji nunca chama o Yokai, e o Yokai nunca chama o Junji. Os dois movem os cartões do quadro com o mesmo código: o `koi board`, para os agentes, e a cópia embutida no Yokai. O Yokai nem precisa da skill Junji instalada: ele lê `.koi/run/BOARD.json`, os planos das fases e o `CONTEXT.md` como arquivos comuns. Por isso você pode planejar em um agente no seu notebook e executar as fases com o Yokai em outra máquina.
+Você pode usar o Junji sozinho: envia `/junji next` e o agente executa uma fase enquanto você acompanha. O Yokai é opcional. Ele lê os mesmos arquivos e executa as fases por você, com um segundo turno de agente revisando cada mudança e scripts no disco decidindo se ela passou.
 
-## Quem grava o quê
+O repositório é a única coisa que as partes compartilham. O Junji nunca chama o Yokai, e o Yokai nunca chama o Junji. O Yokai nem precisa da skill Junji instalada, porque lê o quadro, os planos das fases e o `CONTEXT.md` como arquivos comuns. Por isso você pode planejar em um agente no seu notebook e executar as fases com o Yokai em outra máquina.
 
-Cada arquivo tem um dono. Assim, duas ferramentas não disputam o mesmo campo.
+Tudo sai de um repositório só, o [getkoi/koi](https://github.com/getkoi/koi), em uma versão só: o koi, o Yokai e as skills de uma release vêm do mesmo commit.
 
-- O Junji grava os documentos do método: `PLAN.md` ou `PLAN.html`, `CONTEXT.md`, `METHOD.md`, `BOARD.json`, `NOTES.md` e `phases/`.
-- O Yokai grava as próprias configurações (`.koi/yokai.yml`), os scripts de sensor revisados em `.koi/sensors/` e os registros da execução (`ledger.jsonl`, `sessions.jsonl`, `FEEDBACK.md`, `saves/`).
-- O Yokai também atualiza o quadro enquanto executa uma fase. Ele muda o `status` do cartão e, depois que uma pessoa aprova, o objeto `yokai` do cartão com o tier de modelo. O Junji preserva esse objeto quando edita o cartão.
-- O agente escreve o código do produto e faz o commit.
-
-[O que fica em .koi/](/docs/architecture/files) lista cada arquivo.
-
-## Um projeto do começo ao fim
+## Uma execução do começo ao fim
 
 1. `/junji begin` cria `.koi/run/` e registra o que o repositório já tem: linguagens, comandos de teste, skills.
 2. `/junji plan` combina a mudança com você e grava os comandos de verificação que toda fase precisa passar.
 3. `/junji refine` divide o plano em fases, guardadas como cartões no `BOARD.json`.
-4. Cada fase roda com `/junji next` no agente, ou com o `yokai`. Nos dois casos, a fase termina com as verificações passando e um commit.
+4. Cada fase roda pelo `/junji next` no seu agente, ou pelo `yokai`. Nos dois casos, ela termina com as verificações passando e um commit.
 5. `/junji consolidate` transforma a execução em um documento na pasta de especificações do repositório e apaga `.koi/run/`. As configurações e os sensores em `.koi/` ficam para a próxima mudança.
 
-[Trabalho entre sessões](/docs/architecture/sessions) acompanha esse caminho em detalhe.
+## Por onde continuar
 
-## Leia em seguida
+A seção responde a uma pergunta por página, nesta ordem.
 
-- [Trabalho entre sessões](/docs/architecture/sessions): o que cada sessão nova lê e como um cartão passa pelos estados.
-- [Como o Yokai executa uma fase](/docs/architecture/phases): Plan, Build e Seal, e a checagem que fecha a fase.
-- [Tori, o conector](/docs/architecture/tori): como o Yokai conversa com o agente, e o que ele guarda.
-- [Verificação no disco](/docs/architecture/verification): por que o Yokai ignora o que o agente diz sobre o próprio trabalho.
+| Pergunta | Página |
+| --- | --- |
+| Onde fica o estado, e quem grava? | [A memória fica no repositório](/docs/architecture/files) |
+| O que acontece dentro de uma fase? | [Como uma fase roda](/docs/architecture/phases) |
+| Como o Koi sabe que uma fase terminou? | [Verificação no disco](/docs/architecture/verification) |
+| O que acontece quando uma fase falha? | [Recuperação](/docs/architecture/recovery) |
+| Como o Yokai fala com o agente? | [Tori, o conector](/docs/architecture/tori) |
+| Qual modelo roda cada turno? | [Tiers de modelo](/docs/architecture/models) |
+| Onde o agente roda? | [Modo sandbox](/docs/architecture/sandbox) |
+| O que você vê enquanto roda? | [Cockpit e modo headless](/docs/architecture/interfaces) |
+| Por que o Koi foi desenhado assim? | [Decisões de arquitetura](/docs/architecture/decisions) |

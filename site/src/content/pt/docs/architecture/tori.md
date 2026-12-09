@@ -1,21 +1,48 @@
 # Tori, o conector
 
-Como o Yokai conversa com o seu agente de código. O Tori inicia o programa ACP do agente a cada turno, fala ACP v1 estável por stdio, responde aos pedidos de permissão e não guarda nada além de um identificador de sessão.
+Como o Yokai conversa com o seu agente de código. O Tori inicia o programa ACP do agente a cada turno, fala o ACP v1 estável por stdio, responde aos pedidos de permissão e só guarda um identificador de sessão.
 
-## O que é o Tori
+O Tori é a parte do Yokai que conversa com o seu agente de código. É uma biblioteca em Rust dentro do binário `yokai` e um cliente do [Agent Client Protocol](https://agentclientprotocol.com) (ACP). O supervisor decide o que um turno deve fazer. O Tori executa o turno e conta o que o agente fez. Ele nunca decide se o trabalho está pronto, porque quem decide é a [verificação no disco](/docs/architecture/verification).
 
-O Tori é a parte do Yokai que conversa com o seu agente de código. É uma biblioteca em Rust dentro do binário `yokai` e um cliente ACP: fala o [Agent Client Protocol](https://agentclientprotocol.com) com o agente pela entrada e pela saída padrão do processo dele. O supervisor decide o que um turno deve fazer. O Tori executa o turno e conta o que o agente fez. Ele nunca decide se o trabalho está pronto; quem decide é a [verificação no disco](/docs/architecture/verification).
+<figure class="diagram" aria-labelledby="dg-turn-caption">
+<figcaption id="dg-turn-caption">Um turno, do supervisor ao agente</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-turn-caption">
+<svg viewBox="0 0 560 176" width="560" height="176" role="img" aria-labelledby="dg-turn-title dg-turn-desc">
+<title id="dg-turn-title">Como um turno chega ao agente</title>
+<desc id="dg-turn-desc">O supervisor entrega um turno ao Tori. O Tori fala ACP versão 1, pela entrada e saída padrão, com o adaptador ACP, que ele inicia como um processo por turno. O adaptador conduz o agente de código. O Tori devolve eventos de progresso ao supervisor.</desc>
+<defs><marker id="dg-turn-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">Supervisor</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note" x="180" y="8">um turno</text>
+<rect class="dg-box is-solid" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="48">Tori</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note" x="380" y="8">ACP v1, stdio</text>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">Adaptador ACP</text>
+<path class="dg-line" d="M480 76V116" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note is-end" x="468" y="96">um processo por turno</text>
+<rect class="dg-box" x="400" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="144">Agente de código</text>
+<path class="dg-line is-dashed" d="M280 76V144H80V76" marker-end="url(#dg-turn-head)"/>
+<text class="dg-note" x="180" y="160">eventos de progresso</text>
+</svg>
+</div>
+</figure>
 
-Duas palavras separam as peças ([Vocabulário da execução](/docs/yokai/glossary)):
+Duas palavras separam as peças:
 
-- O **conector** é o Tori, do lado do Yokai. Ele roda um turno e devolve o progresso.
-- O **adaptador ACP** fica do lado do agente: é o programa que faz o agente falar ACP. O Cursor e o OpenCode já servem ACP sozinhos (`cursor-agent acp`, `opencode acp`). O Claude Code e o Codex precisam de um adaptador separado (`claude-agent-acp`, `codex-acp`). O do Antigravity vem do registry ACP.
+| Palavra | Lado | O que é |
+| --- | --- | --- |
+| Conector | Yokai | O Tori. Ele roda um turno e devolve o progresso |
+| Adaptador ACP | O agente | O programa que faz o agente falar ACP. O Cursor e o OpenCode já servem ACP sozinhos (`cursor-agent acp`, `opencode acp`). O Claude Code e o Codex precisam de um adaptador separado (`claude-agent-acp`, `codex-acp`). O do Antigravity vem do registry ACP |
 
-O Tori inicia um processo do adaptador por turno e o encerra quando o turno acaba. Nada fica rodando entre um turno e outro. Um turno seguinte continua uma conversa religando-se à sessão dela, não reaproveitando o processo.
+O Tori inicia um processo do adaptador por turno e o encerra quando o turno acaba, então nada fica rodando entre um turno e outro. Um turno seguinte continua uma conversa religando-se à sessão dela, e não reaproveitando o processo.
 
 ## Como um turno roda
 
-1. **Resolver o lançamento.** O Yokai diz ao Tori o que iniciar para aquele nome de agente: o binário ACP do próprio agente no seu `PATH` ou, se não houver, a versão que você instalou com `koi agents install`. Sem nenhum dos dois, o turno falha na hora com "not installed" e o comando de instalação. O Tori confere o lançamento (um programa com caminho absoluto e no máximo 64 argumentos) e nunca procura, baixa ou instala nada. Veja [Registry de agentes](/docs/koi/agent-registry).
+1. **Resolver o lançamento.** O Yokai diz ao Tori o que iniciar para aquele nome de agente: o binário ACP do próprio agente no seu `PATH` ou, se não houver, a versão que você instalou com `koi agents install`. Sem nenhum dos dois, o turno falha na hora com "not installed" e o comando de instalação. O Tori confere o lançamento (um programa com caminho absoluto e no máximo 64 argumentos) e nunca procura, baixa ou instala nada. Veja [Onde o Yokai encontra o agente](/docs/koi/agents#onde-o-yokai-encontra-o-agente).
 2. **Iniciar o processo.** O Tori inicia o programa direto, sem shell, num grupo de processos próprio. O processo herda o seu ambiente sem filtro. A pasta de trabalho dele não muda (o SDK do ACP não oferece como definir); o agente recebe o repositório como `cwd` da sessão.
 3. **Inicializar.** O Tori manda `initialize` com a versão 1 do protocolo e o seu `clientInfo` (`tori`, a versão dele, "Tori (koi)"), e anuncia uma capacidade de cliente, `subagents`. Um agente que responde com outra versão é recusado: "the agent speaks ACP protocol version N; Tori supports version 1". O Tori anota os métodos de login que o agente lista. Se o adaptador sair antes de responder, o turno falha como "exited during startup", com as últimas linhas da saída de erro dele.
 4. **Abrir a sessão.** Quando há uma sessão para religar (um turno interrompido do mesmo agente e do mesmo papel, uma continuação depois de uma parada parcial ou uma trilha da economia de tokens), o Tori tenta `session/resume`, se o agente oferecer, senão `session/load`, e abre uma sessão nova com `session/new` se nenhum dos dois der certo. O load repete a conversa antiga; o Tori deixa essa repetição fora do fluxo. Um erro de login no resume ou no load aparece como erro de login, não fica escondido atrás de uma sessão nova. O identificador de sessão do Yokai recebe o id assim que a sessão existe.
@@ -37,6 +64,33 @@ Um turno para antes da hora quando o Yokai o cancela (você apertou `x`, saiu ou
 - O encerramento do processo ganha mais 4 segundos. Se o agente ainda estiver lá, o Tori derruba a conexão, o que mata o grupo de processos inteiro. No pior caso, são uns 9 segundos depois do pedido de parada.
 
 Um turno parado conta como falho, então o identificador da sessão fica guardado e a próxima execução pode se religar. Se o agente encerrar o turno com `end_turn` antes de o cancelamento chegar, o turno conta como concluído. O Yokai espera até 11 segundos por tudo isso, e abortar de novo mata o agente na hora ([Pare uma execução](/docs/yokai/run#pare-uma-execução)).
+
+## Permissões
+
+O agente pede licença antes de algumas chamadas de ferramenta (`session/request_permission`). O Tori responde na hora, conforme o papel do turno:
+
+- Os papéis que escrevem (plan, coder, seal, repair, fix) aprovam tudo.
+- Os papéis somente leitura (o juiz, o diagnóstico da recuperação, os jobs de proposta do setup) aprovam leituras, buscas e fetch, e recusam o resto.
+
+O Tori escolhe a opção de uma vez ("allow once", "reject once") em vez da permanente, para que uma execução sem supervisão nunca deixe uma autorização fixa nas configurações do agente. Não há opção para mudar nada disso. O Tori só responde aos pedidos que o agente faz: quais chamadas pedem licença é escolha do agente e da configuração dele. Veja [Segurança e privacidade](/docs/koi/security).
+
+## O que o Tori guarda e emite
+
+- **No disco, só o identificador da sessão.** O `.koi/run/live-session.json` (ou o identificador de uma trilha da economia de tokens, em `.koi/run/session-reuse/`) guarda o id da sessão, o agente e o papel. No macOS e no Linux, só o seu usuário consegue ler. Ele é apagado quando um turno termina sem erro (uma trilha da economia de tokens mantém o dela de propósito), e o setup o deixa fora dos commits. Os registros da execução são do Yokai, não do Tori: o `sessions.jsonl` guarda o motivo de parada e o título da sessão de cada turno, sem sequências de controle.
+- **Na memória, com limite.** As últimas 200 linhas da saída de erro do adaptador (512 bytes cada; as 12 últimas aparecem quando um turno falha) e os eventos a caminho da tela: um diff guarda no máximo 8 KiB e 200 linhas de cada lado, a saída de uma ferramenta 4 KiB, um evento de chamada de ferramenta 32 KiB. Quando a tela fica para trás, no máximo 32 chamadas de ferramenta esperam, juntadas pelo id. O agente nunca espera pela tela.
+- **Limpo, não filtrado.** Tudo o que o Tori emite perde as sequências de controle do terminal antes de qualquer corte. O Tori não filtra nem esconde segredos no que o agente diz.
+
+[Segurança e privacidade](/docs/koi/security) lista o que é removido e o que não é.
+
+## O que ficou de fora, e por quê
+
+**Arquivos e terminais (`fs/*`, `terminal/*`).** Com eles, o agente pede ao cliente para ler ou gravar um arquivo, ou para rodar um comando num terminal do cliente. Existem para editores, que têm buffers não salvos que o agente precisa ver e painéis de terminal que você acompanha. O Tori não tem nenhum dos dois. Oferecê-los também não confinaria o agente: ele continua com as próprias ferramentas e pode ler, gravar e rodar comandos por conta própria. E restringir esses pedidos só atrapalharia o trabalho que você autorizou ao iniciar a execução. Por isso o agente trabalha no repositório com as ferramentas dele.
+
+**Elicitation.** Permite que o agente faça uma pergunta a você no meio de um turno. Numa execução sem supervisão, não há quem responda.
+
+**Autenticação.** O Tori nunca faz login pelo agente: não chama `authenticate` e não roda comando de login. Quando o agente precisa de login, a execução para com os métodos de login do agente e o jeito de entrar, por exemplo `claude auth login` ([Login dos agentes](/docs/yokai/cli#login-dos-agentes)).
+
+**Ainda não feito.** Compactação, repassar servidores MCP ao agente e manter um processo do adaptador entre turnos. Cada um precisaria de um registro de decisão próprio.
 
 ## Cobertura do protocolo
 
@@ -90,40 +144,6 @@ O Tori fala ACP v1 estável e não liga nenhum recurso instável. Aceito quer di
 
 Quando o agente faz um pedido que o Tori não oferece, o SDK responde com o erro JSON-RPC "method not found" e o turno segue.
 
-## O que ficou de fora, e por quê
-
-**Arquivos e terminais (`fs/*`, `terminal/*`).** Com eles, o agente pede ao cliente para ler ou gravar um arquivo, ou para rodar um comando num terminal do cliente. Existem para editores, que têm buffers não salvos que o agente precisa ver e painéis de terminal que você acompanha. O Tori não tem nenhum dos dois. Oferecê-los também não confinaria o agente: ele continua com as próprias ferramentas e pode ler, gravar e rodar comandos por conta própria. E restringir esses pedidos só atrapalharia o trabalho que você autorizou ao iniciar a execução. Por isso o agente trabalha no repositório com as ferramentas dele.
-
-**Elicitation.** Permite que o agente faça uma pergunta a você no meio de um turno. Numa execução sem supervisão, não há quem responda.
-
-**Autenticação.** O Tori nunca faz login pelo agente: não chama `authenticate` e não roda comando de login. Quando o agente precisa de login, a execução para com os métodos de login do agente e o jeito de entrar, por exemplo `claude auth login` ([Login dos agentes](/docs/yokai/cli#login-dos-agentes)).
-
-**Ainda não feito.** Compactação, repassar servidores MCP ao agente e manter um processo do adaptador entre turnos. Cada um precisaria de um registro de decisão próprio.
-
-## Permissões
-
-O agente pede licença antes de algumas chamadas de ferramenta (`session/request_permission`). O Tori responde na hora, conforme o papel do turno:
-
-- Os papéis que escrevem (plan, coder, seal, repair, fix) aprovam tudo.
-- Os papéis somente leitura (o juiz, o diagnóstico da recuperação, os jobs de proposta do setup) aprovam leituras, buscas e fetch, e recusam o resto.
-
-O Tori escolhe a opção de uma vez ("allow once", "reject once") em vez da permanente, para que uma execução sem supervisão nunca deixe uma autorização fixa nas configurações do agente. Não há opção para mudar nada disso. O Tori só responde aos pedidos que o agente faz: quais chamadas pedem licença é escolha do agente e da configuração dele. Veja [Segurança e privacidade](/docs/koi/security).
-
-## O que o Tori guarda e emite
-
-- **No disco, só o identificador da sessão.** O `.koi/run/live-session.json` (ou o identificador de uma trilha da economia de tokens, em `.koi/run/session-reuse/`) guarda o id da sessão, o agente e o papel. No macOS e no Linux, só o seu usuário consegue ler. Ele é apagado quando um turno termina sem erro (uma trilha da economia de tokens mantém o dela de propósito), e o setup o deixa fora dos commits. Os registros da execução são do Yokai, não do Tori: o `sessions.jsonl` guarda o motivo de parada e o título da sessão de cada turno, sem sequências de controle.
-- **Na memória, com limite.** As últimas 200 linhas da saída de erro do adaptador (512 bytes cada; as 12 últimas aparecem quando um turno falha) e os eventos a caminho da tela: um diff guarda no máximo 8 KiB e 200 linhas de cada lado, a saída de uma ferramenta 4 KiB, um evento de chamada de ferramenta 32 KiB. Quando a tela fica para trás, no máximo 32 chamadas de ferramenta esperam, juntadas pelo id. O agente nunca espera pela tela.
-- **Limpo, não filtrado.** Tudo o que o Tori emite perde as sequências de controle do terminal antes de qualquer corte. O Tori não filtra nem esconde segredos no que o agente diz.
-
-[Segurança e privacidade](/docs/koi/security) lista o que é removido e o que não é.
-
 ## Versões
 
 O Tori acompanha o major mais novo do SDK do ACP em Rust (hoje o `agent-client-protocol` 5.6.1) e continua no protocolo v1 estável, sem recurso instável ([ADR-0067](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md)). Um major novo do SDK entra quando sai. Uma versão nova do protocolo ou um recurso instável só entra quando estiver estável e o Tori precisar, com um registro de decisão próprio. Um agente que só fala outra versão é recusado no `initialize`.
-
-## Páginas relacionadas
-
-- [Registry de agentes](/docs/koi/agent-registry): de onde vem o programa do agente, e o `koi agents`.
-- [Segurança e privacidade](/docs/koi/security): o que o agente pode fazer e o que é removido.
-- [Cockpit e modo headless](/docs/architecture/interfaces): como os eventos do Tori aparecem.
-- [Decisões do Yokai](/docs/yokai/decisions): os ADRs 0066 a 0073 registram o comportamento do Tori.

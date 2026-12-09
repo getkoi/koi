@@ -1,13 +1,55 @@
 ---
-title: Configure the project
-description: "Decide where each rule lives: in CONTEXT.md for this change, in your repository's agent instructions for every change, or in .koi/yokai.yml for how Yokai runs."
+title: Set the project rules
+description: "A rule you only said in the chat is lost once the phases run on their own. See where to record each one: in CONTEXT.md for this effort, in your repository's instructions for every effort, or in .koi/yokai.yml for how Yokai runs."
 order: 29
 kind: how-to
 ---
 
-Koi reads its configuration from files in the repository. There is no global config. Junji takes project rules and test commands from `.koi/run/CONTEXT.md`. Yokai adds its own settings in `.koi/yokai.yml`.
+Koi reads its configuration from files in the repository, and there is no global config. Because every phase starts with an empty context window, it follows only what is written down.
 
-## Tell every agent how to work
+<figure class="diagram" aria-labelledby="dg-rules-caption">
+<figcaption id="dg-rules-caption">A rule counts only when it is written down</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-rules-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-rules-title dg-rules-desc">
+<title id="dg-rules-title">The path of a rule to the phases</title>
+<desc id="dg-rules-desc">begin reads AGENTS.md, which applies to every effort, and fills CONTEXT.md, which applies to this effort. Every phase, in Junji or in Yokai, reads CONTEXT.md. A rule said in the chat reaches the phases only if you ask for it to be recorded in CONTEXT.md.</desc>
+<defs><marker id="dg-rules-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">AGENTS.md</text>
+<text class="dg-note" x="80" y="88">every effort</text>
+<path class="dg-line" d="M164 48H196" marker-end="url(#dg-rules-head)"/>
+<text class="dg-note" x="180" y="8">begin reads</text>
+<rect class="dg-box is-solid" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="48">CONTEXT.md</text>
+<text class="dg-note is-end" x="264" y="104">this effort</text>
+<path class="dg-line" d="M364 48H396" marker-end="url(#dg-rules-head)"/>
+<text class="dg-note" x="380" y="8">every phase reads</text>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">Phases</text>
+<text class="dg-note" x="480" y="88">Junji and Yokai</text>
+<path class="dg-line is-dashed" d="M280 132V76" marker-end="url(#dg-rules-head)"/>
+<text class="dg-note is-start" x="296" y="104">ask to record it</text>
+<rect class="dg-box" x="200" y="136" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="160">Chat</text>
+</svg>
+</div>
+</figure>
+
+## Where each rule goes
+
+| What you want | Where it goes | Applies to |
+| --- | --- | --- |
+| Requirements, checks and handoff format for this change | `.koi/run/CONTEXT.md` | This effort |
+| Rules for every future change | `AGENTS.md` or your agent's instruction file | Every effort |
+| Order and scope of phases | `/junji refine`, which writes `BOARD.json` | This effort |
+| Yokai's default agent, models, timeouts and environment | `.koi/yokai.yml` | Every effort |
+| A Yokai setting for now only | `.koi/run/yokai.yml` | This effort |
+| Checks Yokai runs | Scripts in `.koi/sensors/`, reviewed in setup | Every effort |
+| Tools inside the sandbox | `.koi/Dockerfile.sandbox`, with the image tag in `.koi/yokai.yml` | Every effort |
+
+The right-hand column follows the folder: `consolidate` removes `.koi/run/`, and everything directly under `.koi/` survives.
+
+## 1. State the rules in the plan
 
 `/junji begin` reads your repository's instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules` and similar) and fills `.koi/run/CONTEXT.md` with what it finds. During `/junji plan`, say which rules apply to every phase:
 
@@ -17,42 +59,34 @@ Commit locally and leave the push to me.
 Show me how you will verify each phase before starting.
 ```
 
-Then check these sections of `CONTEXT.md`:
+## 2. Check CONTEXT.md
 
 | Section | What to look for |
 | --- | --- |
-| Verification bar | The commands that must pass and the directory each runs from. `Toolchain` lists what `begin` found; the bar is what you chose. |
-| Standing overrides | Rules any agent must follow, such as the branch and the push policy. |
-| Skills | `SKILL.md` files in your repository and the roles that must follow them (`next`, `coder`, `judge`, `seal`, `design`, `plan`). |
-| Deliverable spec model | Where `consolidate` writes the final document, in what format and outline. |
-| Design contract | Points at `.koi/run/DESIGN.md` when the change has an interface. |
+| Verification bar | The commands that must pass and the directory each runs from. `Toolchain` lists what `begin` found, and the bar is what you chose |
+| Standing overrides | Rules any agent must follow, such as the branch and the push policy |
+| Skills | `SKILL.md` files in your repository and the roles that must follow them (`next`, `coder`, `judge`, `seal`, `design`, `plan`) |
+| Deliverable spec model | Where `consolidate` writes the final document, in what format and outline |
+| Design contract | Points at `.koi/run/DESIGN.md` when the change has an interface |
 
-`CONTEXT.md` lasts for one effort. To keep a rule for future efforts, write it in your repository's standing instructions, such as `AGENTS.md`, where the next `begin` finds it.
+## 3. Keep what applies for good
 
-## Where each setting belongs
+`CONTEXT.md` lasts for one effort. To keep a rule for future efforts, write it in your repository's standing instructions, such as `AGENTS.md`, which is where the next `begin` looks.
 
-| What you want | Where it goes |
+An example: your team never pushes from an agent.
+
+1. Write "commit locally, never push" in `AGENTS.md`, so every effort inherits the rule.
+2. During `plan`, ask Junji to record it under `CONTEXT.md › Standing overrides`, so it applies to this effort.
+3. Do nothing more for Yokai: its Seal prompt tells the agent to honor standing overrides, so phases that run on their own follow the rule too.
+
+## Yokai settings
+
+Yokai's settings are in [Configure Yokai](/en/docs/yokai/configuration). The environment variables it reads, including the ones for sandbox mode, are listed in [Yokai commands](/en/docs/yokai/cli). [The repository is the memory](/en/docs/architecture/files) lists every file and who writes it.
+
+## If a rule is not followed
+
+| What you see | What to do |
 | --- | --- |
-| Requirements, checks and handoff format for this change | `.koi/run/CONTEXT.md` |
-| Rules for every future change | `AGENTS.md` or your agent's instruction file |
-| Yokai's default agent, models, timeouts, environment | `.koi/yokai.yml` |
-| A Yokai setting for this effort only | `.koi/run/yokai.yml` |
-| Checks Yokai runs | Scripts in `.koi/sensors/`, reviewed in setup |
-| Tools inside the sandbox | `.koi/Dockerfile.sandbox`, with the image tag in `.koi/yokai.yml` |
-| Order and scope of phases | `/junji refine` (writes `BOARD.json`) |
-
-`consolidate` removes `.koi/run/`. Everything directly under `.koi/` survives.
-
-## Example: one rule, three places
-
-Your team never pushes from an agent. Put "commit locally, never push" in `AGENTS.md` so every effort inherits it. During `plan`, ask Junji to record it under `CONTEXT.md › Standing overrides` for the current run. Yokai's Seal prompt tells the agent to honor standing overrides, so unattended phases follow it too.
-
-## Settings on the machine that runs Yokai
-
-Yokai's settings are in [Configure Yokai](/en/docs/yokai/configuration). The environment variables it reads, including the ones for sandbox mode, are listed in [Yokai commands](/en/docs/yokai/cli).
-
-## What can go wrong
-
-- A rule you gave in chat is not followed once the phases run on their own. It only lived in the chat. Ask the agent to record it under Standing overrides.
-- The bar lists a command that does not exist yet. Make the first phase a bootstrap phase that creates it. No phase can pass until it exists.
-- Yokai asks you to review the checks again after you edited `CONTEXT.md`. You changed the Verification bar section. Edits to other sections do not trigger a review.
+| A rule you gave in the chat is ignored once the phases run on their own | It only lived in the chat. Ask the agent to record it under Standing overrides |
+| The bar lists a command that does not exist yet | Make the first phase a bootstrap phase that creates it. No phase can pass until it exists |
+| Yokai asks you to review the checks again after an edit to `CONTEXT.md` | You changed the Verification bar section. Edits to other sections do not trigger a review |

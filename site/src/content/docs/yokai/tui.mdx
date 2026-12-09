@@ -1,11 +1,11 @@
 ---
-title: Terminal dashboard
+title: Cockpit
 description: "The cockpit's layout, its three views, every key, and what the gauge and the phase rail tell you during a run."
-order: 40
+order: 70
 kind: reference
 ---
 
-Bare `yokai` opens the cockpit when stdout is a terminal. It watches the supervisor and does not pace it. For plain text, use `--headless`. [Cockpit and headless](/en/docs/architecture/interfaces) compares the two.
+Bare `yokai` opens the cockpit when stdout is a terminal. The cockpit watches the supervisor and does not pace it. [Cockpit and headless](/en/docs/architecture/interfaces) compares it with the plain text mode.
 
 Use a crisp monospace font, such as SF Mono on macOS. The cockpit draws in the terminal's cell grid and cannot load fonts.
 
@@ -13,22 +13,26 @@ Use a crisp monospace font, such as SF Mono on macOS. The cockpit draws in the t
 
 | Region | Shows |
 | --- | --- |
-| Header | Active agent and model, cumulative cost and tokens, theme |
-| Left column | Phases with their tiers, and recent ledger rows with outcome and cost |
-| Gauge | Context window use for the current session, green to amber to red |
-| Phase rail | `plan → coder → sensors → judge → seal → gate`, with the live station marked; quiet during recovery |
+| Header | The active agent and model, the cumulative cost and tokens, and the theme |
+| Left column | The phases with their tiers, and recent ledger rows with outcome and cost |
+| Gauge | Context window use for the current session, from green to amber to red |
+| Phase rail | `plan → coder → sensors → judge → seal → gate`, with the live station marked. It is quiet during recovery |
 | Body | The current view |
-| Footer | Setup, stop or resume, View, Theme, Quit |
+| Footer | Setup, Stop or Resume, View, Theme, Quit |
 
-Wide terminals show Plan, Build and Seal cards above the live activity, with the Build iteration count. Narrow ones stack the summary above the stream. A tool label shows the latest call the agent reported, not proof that it is still running. A dash means the agent did not report that number.
+Wide terminals show Plan, Build, and Seal cards above the live activity, with the Build iteration count. Narrow ones stack the summary above the stream.
+
+Two reading rules: a tool label shows the latest call the agent reported, which is not proof that the call is still running, and a dash means the agent did not report that number.
 
 ## Views
 
 `w`, or the View chip, cycles three views.
 
-- Cockpit: the agent stream for the current phase: its text, thoughts, tool calls, file edits and act banners. It clears at each new phase and keeps a bounded amount of text.
-- Sessions: every turn the phase opened (Plan, each coder and judge turn, Seal), grouped by phase, each with its session's context bar. Up and down, Page Up and Page Down or the wheel scroll; End returns to live. On tall terminals, left and right select a turn for the inspector.
-- Deliverable: the commit range a finished phase produced, as a file tree and a highlighted patch. Tab switches between tree and patch, Enter opens a file's patch, left and right scroll it, Escape returns to the tree. Verification status is shown separately from whether a commit exists.
+| View | Shows | Keys |
+| --- | --- | --- |
+| Cockpit | The agent stream for the current phase: text, thoughts, tool calls, file edits, and act banners. It clears at each new phase and keeps a bounded amount of text | Arrows scroll |
+| Sessions | Every turn the phase opened, grouped by phase, each with its session's context bar | Up, Down, Page Up, Page Down, or the wheel scroll. End returns to live. On tall terminals, Left and Right select a turn for the inspector |
+| Deliverable | The commit range a finished phase produced, as a file tree and a highlighted patch. Verification status is shown apart from whether a commit exists | Tab switches between tree and patch, Enter opens a file's patch, Left and Right scroll it, and Escape returns to the tree |
 
 The stream is not a log. The durable record of every turn is `.koi/run/sessions.jsonl`.
 
@@ -36,31 +40,46 @@ The stream is not a log. The durable record of every turn is `.koi/run/sessions.
 
 | Key | Action |
 | --- | --- |
-| any key on the splash | Skip to the cockpit |
+| Any key on the splash | Skip to the cockpit |
 | `w` | Cycle views |
 | `t` | Cycle themes |
-| `p` | Open setup while stopped; during a phase it waits for the phase to end |
-| `x` | Stop the running phase: asks the agent to stop (`stopping…`, up to 11 s), then shows STOPPED; `x` again kills it at once |
+| `p` | Open setup while stopped. During a phase, it waits for the phase to end |
+| `x` | Stop the running phase. `x` again kills the agent at once |
 | `r` | Resume a STOPPED run from the same files |
-| `q`, `Esc` | Ask to quit; `y` confirms and stops the agent the same way (the cockpit closes once it has stopped; `q` again forces), `n` cancels |
+| `q`, `Esc` | Ask to quit. `y` confirms and stops the agent the same way, and `n` cancels |
 | `↑` `↓` `←` `→` | Scroll the stream or the deliverable |
 | `PgUp` `PgDn` | Page |
 | Shift + wheel | Scroll sideways |
 
-The chips in the footer are clickable. Stop shows only while a phase runs (it becomes `x force stop` while stopping) and Resume only while stopped. A HALT shows neither: `r` cannot continue a broken contract. Fix the cause and launch again.
+The chips in the footer are clickable. Stop shows only while a phase runs, and Resume only while the run is stopped. A HALT shows neither, because `r` cannot continue a broken contract: fix the cause and launch again. [Run phases](/en/docs/yokai/run#stop-a-run) describes what a stop does to the agent.
 
 ## Context gauge
 
-The gauge updates live when the agent sends ACP usage updates, as Claude Code does. OpenCode reports usage at the end of each turn, so the gauge may read `usage at turn end`. Cursor sends none; the gauge shows the model's declared window size. The header total and the ledger are the authority on cost.
+The gauge depends on what the agent reports.
 
-With token savings, several turns share a session. Every row for that session shows its latest reading. Compaction can lower it. A new session starts unknown.
+| Agent | What the gauge shows |
+| --- | --- |
+| Claude Code | Live use, from ACP usage updates |
+| OpenCode | Use at the end of each turn, so it may read `usage at turn end` |
+| Cursor | The model's declared window size, because Cursor sends no usage |
+
+The header total and the ledger are the authority on cost.
+
+With token savings, several turns share a session, and every row for that session shows its latest reading. Compaction can lower the reading, and a new session starts unknown.
 
 ## Themes
 
-`terminal` (the default) uses your terminal's own colours. `yoru` (night) and `hiru` (day) bring their own backgrounds so the cockpit reads well on any terminal. `yoi` and `asa` are aliases for `yoru`. Set the starting theme with `--theme` or `YOKAI_THEME`; `t` cycles `terminal → yoru → hiru`. Themes never change what the supervisor does.
+| Theme | Colors |
+| --- | --- |
+| `terminal` (default) | Your terminal's own |
+| `yoru` (night), `hiru` (day) | Their own backgrounds, so the cockpit reads well on any terminal |
+
+`yoi` and `asa` are aliases for `yoru`. Set the starting theme with `--theme` or `YOKAI_THEME`, and cycle with `t`. Themes never change what the supervisor does.
 
 ## What can go wrong
 
-- The stream is quiet with `waiting on sensors…`. A long check is running and the cockpit lowers its frame rate while it waits. Raise `sensor_timeout_secs` if checks legitimately need more than 15 minutes.
-- `HALT: agent turn … timed out`. The turn exceeded `agent_timeout_secs` (30 minutes by default). Raise it, or find out why the agent hung.
-- The phase list shows an old tier after you changed launch settings. Tier labels use the same resolved settings as execution and keep them through progress updates. Restart Yokai to pick up new launch settings.
+| What you see | What it means |
+| --- | --- |
+| The stream is quiet with `waiting on sensors…` | A long check is running, and the cockpit lowers its frame rate while it waits. Raise `sensor_timeout_secs` if checks really need more than 15 minutes |
+| `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs`, 30 minutes by default. Raise it, or find out why the agent hung |
+| The phase list shows an old tier after you changed launch settings | Tier labels use the settings resolved at launch. Restart Yokai to pick up the new ones |

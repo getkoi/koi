@@ -1,0 +1,146 @@
+---
+title: First run
+description: "Your first mission with Koi: the agent plans a small change, runs the first phase and proves it works. Then the rest runs on its own."
+order: 10
+kind: tutorial
+---
+
+Bring three things to this mission: a Git repository with tests, your coding agent, and a small change you can check with your own eyes. Starting from an empty repository? Follow [A project from scratch](/en/guides/new-project) instead.
+
+<figure class="harvest-figure">
+<figcaption>The mission map</figcaption>
+<ol class="harvest-path">
+<li><strong>Prepare</strong><span>Install koi and paste one message into the agent. Steps 1 and 2.</span></li>
+<li><strong>Check</strong><span>Read the first commit and decide whether you trust the result. Step 3.</span></li>
+<li><strong>Let go</strong><span>Let the other phases run, try the change and close. Steps 4 and 5.</span></li>
+</ol>
+</figure>
+
+## 1. Install
+
+Run the installer, then `koi setup`, which adds the Junji skill to your agent. [Install](/en/docs/koi/install) has the command.
+
+<Clip name="getting-started" />
+
+**Checkpoint:** `koi doctor` lists koi and the Junji skill for your agent, as in the recording.
+
+## 2. Paste one message
+
+Open the agent at the repository root and paste the message below. Replace the parts in brackets with your problem and the result you expect.
+
+<StarterPrompt />
+
+The agent surveys the repository and asks questions until the change is pinned down. Then it shows a plan in phases, with the checks for each one. Approve the plan and it runs the first phase: it implements it, runs the checks, commits, and stops.
+
+**Checkpoint:** the agent stopped on its own after one commit.
+
+<details>
+<summary>The agent keeps asking questions?</summary>
+
+That is on purpose. Planning ends only when no open question can change the implementation. Answer, or say which questions you want to defer.
+
+</details>
+
+## 3. Check the commit
+
+The first phase is your sample. Read the diff, the test output, and the board:
+
+```bash
+git log -1 --stat
+cat .koi/run/BOARD.json
+```
+
+**Checkpoint:** the first card shows `"status": "done"` with a short outcome, and `nextAction` is `/junji next`.
+
+<details>
+<summary>A check failed?</summary>
+
+The phase stays `building` and nothing is committed. Fix the cause in the same chat, or send `/junji next` again. Junji never weakens the verification bar to get a pass.
+
+</details>
+
+**Challenge:** close the chat, open a new one, and send `/junji brief`. The agent tells you what already works with no memory of the earlier conversation, because everything is saved in `.koi/run/`.
+
+## 4. Let the rest run
+
+Happy with the sample? Send this in the same chat and go do something else:
+
+```text
+/junji goal
+```
+
+The agent runs each remaining phase in a new subagent and confirms the checks before it moves on. It stops, and shows why, in only three cases:
+
+- a check fails
+- a phase is gated
+- no phase is left
+
+`goal` needs an agent with long-running goals and subagents. Without them, send `/junji next` once per phase. [Run on its own](/en/docs/koi/autonomous) compares the paths.
+
+## 5. Try it and close
+
+When the phases finish, try the change yourself. Then choose:
+
+| How it turned out | What to send | What happens |
+| --- | --- | --- |
+| Something is missing | `/junji iterate <request>` | Junji adds phases to the board |
+| It is good | `/junji consolidate` | Junji writes the final document into your repository and removes `.koi/run/` |
+
+**Mission complete:** a change that was planned, verified phase by phase, and documented, without you watching the agent.
+
+## Bonus level: play it verb by verb
+
+The message in step 2 asks the agent for four Junji verbs at once. You can also send them one at a time and stop between them:
+
+| Verb | What it does |
+| --- | --- |
+| `/junji begin` | Creates `.koi/run/` and records what it finds: languages, build and test commands, skills. It decides nothing |
+| `/junji plan <change>` | Asks questions until the change is pinned down. Then it writes `PLAN.md` and the verification bar in `CONTEXT.md`, which are the commands every phase must pass |
+| `/junji refine` | Splits the plan into phases, saved as cards in `.koi/run/BOARD.json`, and gates the irreversible ones |
+| `/junji next` | Runs one phase: writes the phase plan, implements it, runs every command in the bar, and commits |
+
+A good `plan` request says what changes and when it is done:
+
+```text
+/junji plan Add CSV export to the orders page. Done when a user can download every order, including later pages, and the file opens in a spreadsheet.
+```
+
+[A whole Junji run](/en/guides/junji-run) plays eight verbs on a single change.
+
+## Bonus level: hand the phases to Yokai
+
+Yokai runs the same phases outside the chat, with several agents, a judge after every change, and a cost ceiling. See [what Yokai adds](/en/docs/yokai#what-yokai-adds-to-junji).
+
+With [Yokai installed](/en/docs/koi/install#3-run-koi-setup) and the [agent set up](/en/docs/koi/agents), run this from the same repository:
+
+```bash
+yokai setup --once
+```
+
+The wizard asks for the agent, the model, and the environment, opens the checks for you to review, and ends at Start run. `--once` runs a single phase and stops, so you can inspect the first commit. [Prepare a project](/en/docs/yokai/preparation) explains each step.
+
+Once you trust it, let Yokai go on until a gated phase, a halt, or the end of the board:
+
+```bash
+yokai                   # run the remaining phases with saved settings
+yokai --headless        # the same, without the cockpit
+```
+
+<details>
+<summary>Setup reports a missing check?</summary>
+
+A message such as "no test command" asks for a real check in the project. Add that check, often as a phase of its own, and return to setup. Yokai does not invent a script that always passes.
+
+</details>
+
+<details>
+<summary>Yokai stopped at a gated phase?</summary>
+
+That is the default. Review the phase and run again with `--allow-gated` if you approve.
+
+</details>
+
+## Cards to read next
+
+- [![](/art/verbs/refine-card.webp) refine · Order the phases](/en/docs/junji/refine)
+- [![](/art/verbs/next-card.webp) next · Run the first phase](/en/docs/junji/next)

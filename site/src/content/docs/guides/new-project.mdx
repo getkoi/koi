@@ -1,0 +1,290 @@
+---
+title: "A project from scratch"
+description: "From an empty folder to a working app: you configure Yokai, plan with Junji, bootstrap real checks in the first phase, and let Yokai build the rest."
+order: 20
+kind: tutorial
+---
+
+You will build **Daylist**, a small task app with React, Vite, and TypeScript. It adds, completes, filters, and deletes tasks, keeps everything in local storage, and works with a keyboard. It needs no server or account.
+
+<figure class="harvest-figure">
+<figcaption>The three stages of the build</figcaption>
+<ol class="harvest-path">
+<li><strong>Agree</strong><span>You pick the agent and define the app with Junji. Steps 1 to 3.</span></li>
+<li><strong>Prove</strong><span>The first phase creates the app and four real checks. Step 4.</span></li>
+<li><strong>Let go</strong><span>Yokai reviews the checks and builds the other phases. Steps 5 to 7.</span></li>
+</ol>
+</figure>
+
+Blocks marked **Terminal** run in your shell. Blocks marked **Agent** are messages to your coding agent. Junji commands work only in the agent that has the skill installed.
+
+## 1. Gather the tools
+
+You need Git, Node.js 24 LTS with npm, and a coding agent that Yokai supports.
+
+Install koi, the Junji skill, and `yokai` as in [Install](/en/docs/koi/install). Then install the agent and sign in, as in [Set up an agent](/en/docs/koi/agents).
+
+**Terminal:**
+
+```bash
+koi doctor
+node --version
+npm --version
+```
+
+Create the app repository:
+
+```bash
+mkdir daylist
+cd daylist
+git init
+```
+
+Open your coding agent in this folder. If it was already open when you ran `koi setup`, reload its skills or restart it.
+
+**Checkpoint:** `koi doctor` reports nothing missing, and you are inside `daylist`.
+
+## 2. Pick the agent and the model
+
+**Terminal, inside `daylist`:**
+
+```bash
+yokai setup
+```
+
+Make these choices:
+
+1. Choose **One model**.
+2. Choose **Agent** (`a`) and **Model** (`m`). Type to search the model menu, or select **Agent default**.
+3. Set **Environment** (`e`) to **Host**.
+4. Choose **Save settings**, then **Save and exit**.
+
+Up and down move between fields, left and right change simple choices, and Enter selects. Clicking works too. One model is enough for now, and [Agents and models](/en/docs/yokai/models) shows combinations for later.
+
+With Claude Code and its Sonnet alias, for example, the result is equivalent to:
+
+```yaml
+# .koi/yokai.yml: relevant settings, not the complete generated file
+agent: claude
+model: sonnet
+sandbox:
+  enabled: false
+```
+
+**Checkpoint:** there is a `.koi/yokai.yml`, and Yokai shows the handoff to Junji. There is no plan and no check yet, so there is nothing to run.
+
+<details>
+<summary>Prefer a sandbox?</summary>
+
+In setup, select Docker sandbox or Apple sandbox and choose a project image name. Once Junji's files exist, Yokai inspects the environment and proposes a Dockerfile. **Approve and build** saves the reviewed recipe, builds the image, and replaces the sandbox with that name.
+
+The image must include Node, npm, the agent you chose, and the tools your checks use. Install project dependencies in that environment before you review the sensors, and never inside sensor scripts. See [Sandboxes](/en/docs/yokai/sandbox) and the [Node recipes](/en/recipes). Changing environments requires a new review of the checks.
+
+</details>
+
+## 3. Define the app with Junji
+
+**Agent:**
+
+```text
+/junji begin
+```
+
+Junji creates `.koi/run/` and records what exists. An empty folder has no build, lint, or test commands yet, and the survey should say so.
+
+**Agent:**
+
+```text
+/junji plan Build Daylist, a local-first task app using React, Vite, TypeScript,
+and npm. Users can add, complete, filter, and delete tasks. Persist tasks in
+localStorage. Reject blank titles, recover from invalid stored data, and support
+keyboard navigation with labeled controls and visible focus.
+
+Keep the interface compact and readable at phone and desktop widths. Establish
+the design before implementation. No backend, login, sync, or deployment.
+
+The first phase must bootstrap the app and meaningful checks. Preserve .git,
+.koi, and installed skills when scaffolding into this nonempty directory.
+Use ESLint, TypeScript, Vitest, and React Testing Library. Tests must run once,
+not watch. Do not use --passWithNoTests or placeholder passing tests.
+
+Record these target verification commands from the repository root:
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+
+Record that the bootstrap phase establishes these commands; they do not exist
+yet. Every command must pass before that phase is complete. Later phases must
+keep the full bar green. The final deliverable is specs/daylist.md plus README
+instructions for development, checks, and the app's storage behavior.
+```
+
+Answer Junji's questions and review the plan. It should pin down task behavior, recovery of stored data, keyboard use, design, and verification.
+
+**Agent:**
+
+```text
+/junji refine
+```
+
+If the split comes out too broad, ask for phases along these lines:
+
+| Phase | What it delivers | What the tests cover |
+| --- | --- | --- |
+| P0, Bootstrap | The app shell, the toolchain, and the four check commands | The heading and the labeled task input render |
+| P1, Tasks | Add, complete, delete, and filter | Blank input and each state change |
+| P2, Persistence | Local storage, reload, and recovery from malformed data | Valid, missing, and invalid stored values |
+| P3, Finish | Responsive layout, keyboard and focus review, README | The remaining regression tests |
+
+**Checkpoint:** every card in `.koi/run/BOARD.json` says clearly when the phase is done. Where a test cannot prove the design, the human review is written on the card.
+
+## 4. Bootstrap the real checks
+
+**Agent:**
+
+```text
+/junji next
+```
+
+Junji implements only P0, runs the whole bar, and commits. `package.json` ends up with scripts equivalent to these:
+
+```json
+{
+  "scripts": {
+    "dev": "vite",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "build": "vite build"
+  }
+}
+```
+
+The first test must assert real app behavior, such as the accessible heading and the task input. Later phases add tests as their behavior appears.
+
+**Terminal:**
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+git log -1 --oneline
+git status --short
+```
+
+**Checkpoint:** all four commands pass, P0's card shows `"status": "done"`, and the bootstrap commit exists.
+
+Did a command fail? Go back to the agent and fix P0 before you move on. The bootstrap phase gets no discount on verification.
+
+## 5. Review the checks and release one phase
+
+**Terminal:**
+
+```bash
+yokai setup --once
+```
+
+Your saved choices are prefilled. The wizard makes four stops:
+
+1. **Settings.** Confirm **One model** and choose **Save and continue**. Yokai inspects the environment and proposes sensors backed by the scripts in your `package.json`.
+2. **Checks.** Select each sensor to see its script, source, coverage, and prerequisites. **Review notes** shows the bar, the gaps, and the exclusions. Then choose **Approve and test**.
+3. **Phases.** **Review phases** shows the proposed tier and the reason for each remaining phase. Use **Details** to edit, then choose **Approve and continue**.
+4. **Start.** At **Review and start**, review the four summaries and choose **Start run**.
+
+A lint sensor should be a small wrapper like this:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+exec npm run lint
+```
+
+Yokai runs sensors from the repository root. A sensor calls a check that already exists. It does not install dependencies, write missing tests, or return success without checking anything.
+
+On **Approve and test**, Yokai runs temporary copies in the environment you chose. It saves the reviewed gate only if every check passes.
+
+**Checkpoint:** because you used `--once`, Yokai runs one phase and stops. The project now looks like this:
+
+```text
+.koi/
+  yokai.yml                 reusable settings and reviewed gate metadata
+  sensors/                  wrappers for the four project commands
+  run/
+    CONTEXT.md              facts, prerequisites, and verification bar
+    PLAN.md                 agreed scope and design
+    METHOD.md               the project method
+    BOARD.json              next action, phase cards, and reviewed tiers
+    NOTES.md                decisions later phases need to know
+    phases/                 phase plans and outcomes
+```
+
+## 6. Check it, then let it run
+
+Yokai runs Plan, Build, and Seal, then verifies the result on disk. A phase counts as done only when its card is `done`, a new commit exists, the gate is green, and the tree is clean. [How a phase runs](/en/docs/architecture/phases) explains each step.
+
+Use the cockpit's **View** control to see Sessions and Deliverable. After you exit, check:
+
+```bash
+git log -2 --oneline
+git show --stat HEAD
+npm run test
+```
+
+Does the commit look right? Let the other phases run on their own:
+
+```bash
+yokai
+```
+
+Yokai runs phase after phase until a gated phase, a halt, or the end of the board, and shows the reason when it stops. You do not need to watch. To run without the cockpit, on a server or in CI, see [Run on its own](/en/docs/koi/autonomous).
+
+<details>
+<summary>A check failed or the run stopped?</summary>
+
+- **During setup:** select the failing sensor and read its output. Fix a script or environment defect, then review again. A real application failure needs a product fix, and the check stays.
+- **During Build:** Yokai records feedback and can run correction or recovery work within the configured limits. Read the failure before you change those limits.
+- **After you press Stop:** use Resume (`r`) when the cockpit offers it.
+- **After you close the terminal:** run `yokai` again in the same repository. It reads the working folder and continues from the recorded phase.
+- **At a gated phase:** review the requested action first. Setup does not authorize it. Follow the project's standing rules and [Run phases](/en/docs/yokai/run).
+
+`yokai doctor --probe` diagnoses the tools and the agent's access. [Run problems](/en/docs/yokai/troubleshooting) covers specific failures.
+
+</details>
+
+## 7. Try the app and close
+
+With every phase done, run `npm run dev` and open the URL Vite prints. Now play with what you built:
+
+1. Add a task and complete it.
+2. Filter the list.
+3. Reload the page and see the task still there.
+4. Delete the task.
+5. Repeat it all with only the keyboard, and in a narrow window.
+
+Is something missing? Send `/junji iterate` with a concrete request. It adds phases, and you return to `yokai setup` to assess the new work before it runs.
+
+Is it done? Exit Yokai and return to your agent:
+
+```text
+/junji consolidate
+```
+
+Review and confirm the proposal. Junji writes `specs/daylist.md`, checks that the document matches the completed work, and removes `.koi/run/` in a commit.
+
+## What you built
+
+| Left in the repository | What it is for |
+| --- | --- |
+| A working Daylist | The app, with one commit per verified phase |
+| Four passing checks | Lint, types, tests, and build |
+| `specs/daylist.md` and the README | The project's spec and instructions |
+| `.koi/yokai.yml` and `.koi/sensors/` | The settings and the sensors, ready for the next effort |
+
+For the next effort, start with `/junji begin`. The saved settings still apply, and you review only the checks that changed.
+
+## Cards to read next
+
+- [![](/art/verbs/begin-card.webp) begin · Survey the new repository](/en/docs/junji/begin)
+- [![](/art/verbs/plan-card.webp) plan · Plan the first test](/en/docs/junji/plan)

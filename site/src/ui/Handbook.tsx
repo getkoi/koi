@@ -6,7 +6,8 @@ import { words, type Language } from "../lib/site";
 import { Icon } from "./Icon";
 import { ArticleContents, type Section } from "./ArticleContents";
 import { docKinds } from "../lib/catalog";
-import { overviewTopic, startTopics } from "../lib/handbook";
+import { lastTopic, overviewTopic, startTopics } from "../lib/handbook";
+import { isGuide } from "../lib/i18n";
 
 const exactPage = { exact: true, includeSearch: false };
 // Everything here is Koi, so the pages about Koi as a whole sit at the top of
@@ -47,7 +48,9 @@ export function Handbook({
       nav.scrollTop += delta - nav.clientHeight / 2;
     }
   }, [lang, page]);
-  const label = pt ? "Documentação" : "Documentation";
+  // The tutorials have their own tab and their own short rail.
+  const guides = page === "guides" || isGuide(page);
+  const label = guides ? words[lang].guides : words[lang].docs;
   const topicLink = ({ id, title }: { id: string; title: string }) => (
     <li key={id}>
       <Link
@@ -60,8 +63,11 @@ export function Handbook({
     </li>
   );
   const general = catalog[lang].filter(
-    (topic) => topic.group === "koi" && topic.id !== overviewTopic,
+    (topic) =>
+      topic.group === "koi" &&
+      topic.id !== overviewTopic,
   );
+  const tutorials = catalog[lang].filter((topic) => isGuide(topic.id));
   const start = startTopics.flatMap(
     (id) => general.find((topic) => topic.id === id) ?? [],
   );
@@ -79,6 +85,27 @@ export function Handbook({
           <Icon name="book" size={17} /> {label} <Icon name="down" size={15} />
         </button>
         <div className="rail-content" id={id} data-expanded={expanded}>
+          {guides && (
+            <ul className="rail-shortcuts">
+              <li>
+                <PageLink lang={lang} page="guides" activeOptions={exactPage}>
+                  {pt ? "Todos os guias" : "All guides"}
+                </PageLink>
+              </li>
+              {tutorials.map(({ id, title }) => (
+                <li key={id}>
+                  <Link
+                    to="/$locale/guides/$"
+                    params={{ locale: lang, _splat: id.slice("guides/".length) }}
+                    activeOptions={exactPage}
+                  >
+                    {title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!guides && <>
           <ul className="rail-shortcuts">
             <li>
               <PageLink lang={lang} page="docs" activeOptions={exactPage}>
@@ -86,14 +113,10 @@ export function Handbook({
               </PageLink>
             </li>
             {start.map(topicLink)}
-          </ul>
-          <ul className="rail-shortcuts">
-            {docKinds.flatMap((k) => more.filter((t) => t.kind === k)).map(topicLink)}
-            <li>
-              <PageLink lang={lang} page="recipes" activeOptions={exactPage}>
-                {words[lang].recipes}
-              </PageLink>
-            </li>
+            {docKinds
+              .flatMap((k) => more.filter((t) => t.kind === k))
+              .sort((a, b) => +(a.id === lastTopic) - +(b.id === lastTopic))
+              .map(topicLink)}
           </ul>
           {groups.map((entry) => {
             const group = entry.id,
@@ -101,7 +124,12 @@ export function Handbook({
             const topics = catalog[lang].filter(
               (topic) => topic.group === group,
             );
-            const open = page.split("/")[0] === group;
+            // The recipe pages live under Yokai: one after Sensors, one after
+            // Sandboxes.
+            const open =
+              page.split("/")[0] === group ||
+              ((page === "recipes" || page === "sandboxRecipes") &&
+                group === "yokai");
             return (
               <details className="rail-group" name={id} key={group} open={open}>
                 <summary>
@@ -120,18 +148,46 @@ export function Handbook({
                       </Link>
                     </li>
                   );
-                  // The tool's own page first, then the rest ordered by kind.
+                  // The tool's own page first. Junji lists its pages by kind;
+                  // Yokai and Architecture are read in order.
+                  const rest = topics.filter((t) => t.id !== group);
                   const pages = [
                     ...topics.filter((t) => t.id === group),
-                    ...docKinds.flatMap((k) =>
-                      topics.filter((t) => t.id !== group && t.kind === k),
-                    ),
+                    ...(group === "junji"
+                      ? docKinds.flatMap((k) => rest.filter((t) => t.kind === k))
+                      : rest),
                   ];
-                  return <ul className="rail-tree">{pages.map(item)}</ul>;
+                  return (
+                    <ul className="rail-tree">
+                      {pages.flatMap((topic) => {
+                        const recipes =
+                          topic.id === "yokai/sensors"
+                            ? "recipes"
+                            : topic.id === "yokai/sandbox"
+                              ? "sandboxRecipes"
+                              : null;
+                        return recipes
+                          ? [
+                              item(topic),
+                              <li key={recipes} className="rail-sub">
+                                <PageLink
+                                  lang={lang}
+                                  page={recipes}
+                                  activeOptions={exactPage}
+                                >
+                                  {pt ? "Receitas" : "Recipes"}
+                                </PageLink>
+                              </li>,
+                            ]
+                          : [item(topic)];
+                      })}
+                    </ul>
+                  );
                 })()}
               </details>
             );
           })}
+          </>}
         </div>
         <noscript>
           <style>

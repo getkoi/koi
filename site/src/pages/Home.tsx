@@ -31,7 +31,7 @@ const stages = {
       "Próxima fase: portar a leitura de pedidos.",
     ],
     [
-      "Rodar sozinho",
+      "Deixar rodando",
       "Vá fazer outra coisa.",
       "Com /junji goal, ou com o Yokai no terminal, as outras fases rodam uma depois da outra. Cada uma é verificada antes de a próxima começar. Quando precisa de uma decisão sua, o Koi para e mostra o motivo.",
       "/junji goal",
