@@ -15,8 +15,8 @@ pub const DIR_ENV: &str = "KOI_TRYOUT_DIR";
 const RECORD: &str = "tryout.json";
 
 /// The tryout folder: `$KOI_TRYOUT_DIR`, else `$XDG_DATA_HOME/koi/tryout`, else
-/// `~/.local/share/koi/tryout`. It holds the record, `bin/`, the replaced skills (`skills/`)
-/// and the checkout with its build cache (`src/`).
+/// `~/.local/share/koi/tryout`. It holds the record, `bin/`, the ref's skills as an archive, the
+/// replaced skills (`skills/`) and the checkout with its build cache (`src/`).
 pub fn dir() -> Option<PathBuf> {
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty());
     if let Some(dir) = var(DIR_ENV) {
@@ -31,6 +31,12 @@ pub fn dir() -> Option<PathBuf> {
 /// Where the tryout's build of `program` is.
 pub fn bin(dir: &Path, program: &str) -> PathBuf {
     dir.join("bin").join(program)
+}
+
+/// The tried ref's skills, packed like a release's skills archive. A tryout's `koi setup` copies
+/// from it: the release of the same version has the skills of another commit, or does not exist.
+pub fn skills_archive(dir: &Path) -> PathBuf {
+    dir.join(crate::SKILLS_ARCHIVE)
 }
 
 /// A skill copy the tryout replaced, and the folder under `<tryout>/skills/` that keeps the
@@ -131,13 +137,25 @@ pub fn redirect(program: &str, notice: bool) {
             tryout.label()
         );
     }
-    let mut command = Command::new(&bin);
-    command.args(std::env::args_os().skip(1));
-    let error = become_command(command);
+    let error = become_command(command(&dir, &bin, std::env::args_os().skip(1)));
     eprintln!(
         "⚠ the tryout's {program} did not start ({error}); running the installed {program}. \
          `koi try --off` ends the tryout."
     );
+}
+
+/// The tryout's `bin` with `args`. Its skills archive is named in the environment, which every
+/// koi reads, so the setup of a build older than this one also installs the ref's skills. An
+/// archive the user named stays.
+fn command(dir: &Path, bin: &Path, args: impl Iterator<Item = std::ffi::OsString>) -> Command {
+    let mut command = Command::new(bin);
+    command.args(args);
+    let archive = skills_archive(dir);
+    let named = std::env::var_os(crate::SKILLS_ARCHIVE_ENV).is_some_and(|v| !v.is_empty());
+    if !named && archive.is_file() {
+        command.env(crate::SKILLS_ARCHIVE_ENV, archive);
+    }
+    command
 }
 
 #[cfg(unix)]
@@ -207,5 +225,23 @@ mod tests {
 
         // The tryout's own binary is never sent to itself.
         assert!(target(&dir, "koi", Some(&bin(&dir, "koi"))).is_none());
+
+        // The redirected koi is told where the ref's skills are, once they are packed.
+        let archive_of = |command: &Command| {
+            command
+                .get_envs()
+                .find(|(name, _)| *name == crate::SKILLS_ARCHIVE_ENV)
+                .and_then(|(_, value)| value.map(PathBuf::from))
+        };
+        if std::env::var_os(crate::SKILLS_ARCHIVE_ENV).is_none() {
+            let to = bin(&dir, "koi");
+            let args = || vec!["setup".into()].into_iter();
+            assert_eq!(archive_of(&command(&dir, &to, args())), None);
+            std::fs::write(skills_archive(&dir), "").unwrap();
+            assert_eq!(
+                archive_of(&command(&dir, &to, args())),
+                Some(skills_archive(&dir))
+            );
+        }
     }
 }
