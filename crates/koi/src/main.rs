@@ -6,9 +6,11 @@
 //! junji skill and yokai's turn prompts call (framework ADR-0015); `koi agents` installs ACP
 //! agents from the public ACP registry, explicitly and checksum-verified (driver ADR-0073);
 //! `koi try` builds koi and yokai from a git ref and runs them in place of the installed release
-//! (framework ADR-0021).
+//! (framework ADR-0021);
+//! `koi baku` reads the sessions the baku skill keeps in `.baku/` (framework ADR-0022).
 
 mod agents;
+mod baku;
 mod board;
 mod doctor;
 mod panel;
@@ -55,6 +57,8 @@ enum Command {
     Agents(agents::Args),
     /// For contributors: build koi and yokai from a branch and run them in place of the release.
     Try(tryout::Args),
+    /// Read baku sessions: their threads, runs and pending decisions.
+    Baku(baku::Args),
 }
 
 fn main() -> ExitCode {
@@ -63,7 +67,10 @@ fn main() -> ExitCode {
     let Some(command) = cli.command else {
         return bare();
     };
-    if !matches!(command, Command::Board(_)) && !matches!(command, Command::Update(_)) {
+    if !matches!(
+        command,
+        Command::Board(_) | Command::Update(_) | Command::Baku(_)
+    ) {
         show_release_notice();
     }
     let result = match command {
@@ -73,6 +80,7 @@ fn main() -> ExitCode {
         Command::Doctor => doctor::run(),
         Command::Agents(args) => agents::run(&args),
         Command::Try(args) => tryout::run(&args),
+        Command::Baku(args) => baku::run(&args),
     };
     match result {
         Ok(code) => code,

@@ -1,4 +1,4 @@
-//! `koi setup`: pick coding agents and skills, install them at this koi's version, and
+//! `koi setup`: pick coding agents and skills (junji, and the optional yokai helper and baku), install them at this koi's version, and
 //! optionally install yokai from the same release. `--yes` and flags make it non-interactive.
 
 mod wizard;
@@ -12,14 +12,14 @@ use std::process::{Command, ExitCode, Stdio};
 
 #[derive(clap::Args, Debug)]
 pub struct Args {
-    /// Accept the defaults without prompting: detected agents, junji plus the yokai helper skill,
-    /// skills from the release archive, and yokai.
+    /// Accept the defaults without prompting: detected agents, junji plus the optional skills
+    /// (the yokai helper and baku), skills from the release archive, and yokai.
     #[arg(short, long)]
     yes: bool,
     /// Agent to install skills for (repeatable): claude, codex, cursor, opencode, gemini.
     #[arg(long = "agent", value_name = "AGENT", value_parser = parse_agent)]
     agents: Vec<String>,
-    /// Skip the optional yokai helper skill (junji is always installed).
+    /// Skip the optional skills, the yokai helper and baku (junji is always installed).
     #[arg(long)]
     no_helper_skill: bool,
     /// Do not install the yokai driver.
@@ -205,10 +205,7 @@ impl Step {
     fn label(&self) -> String {
         match self {
             Step::Fetch { .. } => "Fetch and verify the skills".into(),
-            Step::Skill { skill, .. } if skill.optional => {
-                format!("Install the {} helper skill", skill.name)
-            }
-            Step::Skill { skill, .. } => format!("Install the {} skill", skill.name),
+            Step::Skill { skill, .. } => format!("Install the {} skill", skill.title()),
             Step::Npx => "Install skills with npx".into(),
             Step::Yokai => format!("Install yokai {VERSION}"),
         }

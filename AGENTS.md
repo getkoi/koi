@@ -12,11 +12,12 @@ disposable context windows. It ships as method + runtimes:
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
 - **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images, hand one prompt to another agent (`/yokai turn`) and steer a headless run (`/yokai steer`); not a second method beside junji.
+- **baku skill** (ideation): [`skills/baku/`](skills/baku/) — a conversation agent for the chaos before a plan. It files a session's ideas quietly by topic under `.baku/<session id>/` in the working directory, opens a thread when a topic has grown, survives compaction through two hooks in its front matter, and tracks the runs (investigation, junji plan, yokai execution) that threads start. Framework [ADR-0022](docs/adr/0022-baku-ideation-skill.md).
 - **koi** is the product umbrella, the `.koi/` convention, and the **`koi` executable**
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
-  wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
+  wizard: detects coding agents, installs the junji skill and the optional yokai helper and baku skills from the
   release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update` (a live screen too, ADR-0018), `koi doctor`,
-  `koi board status|move` (the JSON board tool), bare `koi` (a read-only status panel, ADR-0017), `koi agents list|install|update|remove` (ACP agents
+  `koi board status|move` (the JSON board tool), `koi baku` (read-only views of baku sessions, ADR-0022), bare `koi` (a read-only status panel, ADR-0017), `koi agents list|install|update|remove` (ACP agents
   from the public ACP registry, checksummed, never installed during a run; ADR-0073), and
   `koi try <ref>` / `koi try --off` (for contributors: koi and yokai built from a git ref, run in
   place of the installed release; ADR-0021).
@@ -36,7 +37,8 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
-  - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI, `agents` installer).
+  - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI, `agents` installer,
+    and `baku`, the read-only session reader in `src/baku.rs`).
     The wizard's screen is `src/setup/wizard.rs`, the update's `src/update/screen.rs`, the bare
     `koi` panel `src/status.rs`; their step list is `src/progress.rs` and their look `src/ui.rs`
     (framework ADR-0016/0017/0018). The panel, `koi doctor` and `koi agents` share the row layout
@@ -53,6 +55,7 @@ disposable context windows. It ships as method + runtimes:
     tool is `koi board`, not a script. Everything in this folder ships to users (also as the release's
     `koi-skills.tar.gz`, built by `scripts/package-skills.sh`), so links out of it stay absolute URLs.
   - `skills/yokai/` — the yokai helper skill.
+  - `skills/baku/` — the baku ideation skill: `SKILL.md` (core rules in its first 5,000 tokens, which is what survives compaction), `references/` (runs, harvest), `voice/` (baku's terms per language; the prose rules come from getkoi's `pt-br` and `en-us` skills, read by path) and `templates/`. `templates/INDEX.md` and the `#<topic>` tag of `templates/MEMORY.md` are the format `crates/koi/src/baku.rs` parses; change both together.
 - [`tests/junji/`](tests/junji/) — the `node --test` junji package check (templates, the verbs that quote
   them, and the pinned koi install command). The board CLI's behaviour is tested in `crates/koi/tests/board.rs`.
 - [`docs/`](docs/) — decision records:
@@ -66,8 +69,8 @@ disposable context windows. It ships as method + runtimes:
   VHS tapes (`videos/`) behind the site's usage videos; `scripts/record-videos.sh` re-records them
   under a throwaway `HOME` ([examples/videos/README.md](examples/videos/README.md)).
 - Plugin manifests: [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) lists the
-  `junji` and `yokai` Claude Code plugins; [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json)
-  and [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) publish one Codex plugin with both skills.
+  `junji`, `yokai` and `baku` Claude Code plugins; [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json)
+  and [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) publish one Codex plugin with every skill.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
   [`docs/junji/CONTEXT.md`](docs/junji/CONTEXT.md).
@@ -90,7 +93,7 @@ Some yokai TUI tests need a real terminal; run the suite under a pty when there 
 `./install.sh` release-builds and installs the `koi` and `yokai` binaries into `~/.cargo/bin`
 (`--with-sandbox-artifacts` also builds the Linux sandbox ELF). How users install a release is in the
 [README](README.md); how a release is cut is in [RELEASE.md](RELEASE.md). One repository, one version
-and one `vX.Y.Z` tag cover the crates, both skills, the skills archive and the plugin manifests
+and one `vX.Y.Z` tag cover the crates, the skills, the skills archive and the plugin manifests
 (framework ADR-0014/0015). To try `koi setup` locally, build the archive with
 `bash scripts/package-skills.sh` and pass `--skills-archive`, always with a temporary `HOME`.
 To run a branch as the machine's koi, `koi try <ref>` builds it and `koi try --off` returns to the

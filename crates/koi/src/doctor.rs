@@ -339,13 +339,9 @@ pub fn skills(repo: &Path, homes: &Homes, path_var: Option<&std::ffi::OsStr>) ->
     found
 }
 
-/// A skill as a row names it: the optional one is a helper.
+/// A skill as a row names it.
 fn skill_name(skill: &agents::Skill) -> String {
-    if skill.optional {
-        format!("{} helper", skill.name)
-    } else {
-        skill.name.to_string()
-    }
+    skill.title()
 }
 
 /// The skill rows: each installed copy with the agents that read it, then the detected agents
@@ -485,7 +481,7 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         let homes = Homes::at(home.path());
         // `koi setup --agent claude --agent codex` creates ~/.claude but never ~/.codex.
-        for skill in ["junji", "yokai"] {
+        for skill in ["junji", "yokai", "baku"] {
             install(&home.path().join(".claude/skills"), skill);
             install(&home.path().join(".agents/skills"), skill);
         }
@@ -514,6 +510,16 @@ mod tests {
                     "yokai helper",
                     "Codex, Cursor, Gemini CLI · ~/.agents/skills/yokai"
                 ),
+                (
+                    Mark::Good,
+                    "baku",
+                    "Claude Code, OpenCode · ~/.claude/skills/baku"
+                ),
+                (
+                    Mark::Good,
+                    "baku",
+                    "Codex, Cursor, Gemini CLI · ~/.agents/skills/baku"
+                ),
             ]
         );
         assert!(report.fixes.is_empty(), "{:?}", report.fixes);
@@ -540,6 +546,11 @@ mod tests {
                 (
                     Mark::Absent,
                     "yokai helper",
+                    "Claude Code · koi setup --agent claude"
+                ),
+                (
+                    Mark::Absent,
+                    "baku",
                     "Claude Code · koi setup --agent claude"
                 ),
             ]

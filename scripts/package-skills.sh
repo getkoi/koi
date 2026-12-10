@@ -7,7 +7,7 @@
 #
 #   bash scripts/package-skills.sh [OUTPUT]   # default: ./koi-skills.tar.gz (+ OUTPUT.sha256)
 #
-# The archive holds junji/ and yokai/ at its root, exactly as skills/ has them.
+# The archive holds junji/, yokai/ and baku/ at its root, exactly as skills/ has them.
 
 set -euo pipefail
 
@@ -20,7 +20,7 @@ esac
 
 # No macOS extended attributes, so the archive only carries the skills.
 export COPYFILE_DISABLE=1
-tar -C "$here/skills" --exclude '.DS_Store' -czf "$out" junji yokai
+tar -C "$here/skills" --exclude '.DS_Store' -czf "$out" junji yokai baku
 
 if command -v sha256sum >/dev/null 2>&1; then
   hash="$(sha256sum "$out" | cut -d' ' -f1)"

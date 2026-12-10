@@ -6,7 +6,7 @@
     "url": "https://github.com/matheusps"
   },
   "metadata": {
-    "description": "Koi: the Junji method skill and the Yokai helper skill."
+    "description": "Koi: the Junji method skill, the Yokai helper skill and the Baku ideation skill."
   },
   "plugins": [
     {
@@ -54,6 +54,29 @@
       ],
       "skills": [
         "./skills/yokai"
+      ]
+    },
+    {
+      "name": "baku",
+      "source": "./",
+      "strict": false,
+      "version": "1.0.0-alpha.15",
+      "description": "A conversation agent for chaotic ideation: files ideas by topic on disk so compaction cannot eat them, opens threads as topics grow, and tracks the runs they start.",
+      "author": {
+        "name": "matheusps",
+        "url": "https://github.com/matheusps"
+      },
+      "homepage": "https://github.com/getkoi/koi",
+      "repository": "https://github.com/getkoi/koi",
+      "license": "MIT",
+      "keywords": [
+        "baku",
+        "ideation",
+        "memory",
+        "agents"
+      ],
+      "skills": [
+        "./skills/baku"
       ]
     }
   ]
