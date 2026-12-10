@@ -28,10 +28,6 @@ and names that plan in its result column until it returns.
 
 ## Investigation
 
-Start one when the reading is more than a few files or one long document: a repository, a wide
-search, a comparison of options. A subagent costs tens of thousands of tokens of its own, so
-read one or two short files yourself. No question to the user is needed.
-
 The subagent reads and researches. It may write one file, `threads/<thread>.<id>.md`, when its
 findings are longer than a screen. Ask it to return a conclusion of at most 300 words with
 paths and line references, and to mark each claim as confirmed or inferred.
@@ -40,9 +36,8 @@ paths and line references, and to mark each claim as confirmed or inferred.
 
 Notes written in the middle of a conversation go wrong: a guess recorded as a fact, two topics
 for one idea, a topic nobody returned to. A consolidation run finds this by comparing the notes
-with the transcript. Start one when the user asks to tidy or when you catch the notes
-contradicting the conversation. Before a harvest in a session that was compacted, offer one in
-a sentence and let the user decide: it is the most expensive run. Its thread column is `—`.
+with the transcript. It is the most expensive run, so before a harvest in a session that was
+compacted you offer one in a sentence and let the user decide. Its thread column is `—`.
 
 The subagent reads `INDEX.md`, the thread files in its scope (the threads about to be
 harvested, or the ones you name) and their topics' lines in `MEMORY.md`. It **searches** the transcript for each thread's
@@ -57,9 +52,8 @@ words. Ask it for, each with the transcript passage that supports it:
 - topics or threads that are one idea and should merge, and topics that died.
 
 When it returns, apply the proposals you agree with yourself, as appended lines and one rewrite
-of each affected "where it stands", tell the user in two lines what
-changed, and move to `ARCHIVE.md` every harvested thread whose runs have all ended, with those
-runs' rows. A proposal that changes a decision of the user becomes a pending row instead.
+of each affected "where it stands", tell the user in two lines what changed, and archive the
+harvested threads this run was the last to hold back. A proposal that changes a decision of the user becomes a pending row instead.
 
 ## Plan
 
@@ -96,10 +90,9 @@ run goes to `waiting`.
 ## When a run returns
 
 1. Rewrite the run's row: state and a one-line result.
-2. Append a dated log line to the thread with what was found or built, and rewrite the thread's
-   "where it stands" only when the result changes its state or direction.
+2. Append a dated log line to the thread with what was found or built.
 3. Add one row to the Pending table for each decision the run needs from the user.
-4. Put the return in the notice of the reply you are writing. Stay on the user's subject.
+4. Put the return in the notice of the reply you are writing.
 
 Write what a run found with its mark: `(checked: r3)` for what the run confirmed, `(inferred)`
 for what it only supposed.

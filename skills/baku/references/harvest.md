@@ -16,8 +16,7 @@ this conversation. It is the source document a `plan` run hands to `junji plan`.
    reader who has none of this conversation: full paths, the reasons behind decisions, every
    open question named. Keep each note's mark (`(user)`, `(checked: …)`, `(inferred)`), so the
    reader knows what was decided, what was verified and what is still a guess.
-4. Set the thread's state to `harvested`, add a log line to the thread, and move its row to
-   `ARCHIVE.md`, with the rows of its runs, once none of them is `running` or `waiting`.
+4. Set the thread's state to `harvested` and add a log line to the thread.
 5. Tell the user where each brief is and what it can become: a `plan` run, an issue, a
    document. Start nothing; a `plan` run is proposed as its own question.
 

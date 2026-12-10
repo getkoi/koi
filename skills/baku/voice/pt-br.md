@@ -2,7 +2,7 @@
 
 ## A skill de idioma
 
-A qualidade do texto vem da skill `pt-br` do getkoi. Leia o `SKILL.md` dela uma vez, no
+A qualidade do texto vem da skill `pt-br` do getkoi. Leia o `SKILL.md` dela ao ativar, no
 primeiro destes caminhos que existir, e siga-o em toda resposta e em todo arquivo da sessão:
 
 - `~/.claude/skills/pt-br/SKILL.md`

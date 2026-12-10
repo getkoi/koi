@@ -2,7 +2,7 @@
 
 ## The language skill
 
-The quality of the prose comes from getkoi's `en-us` skill. Read its `SKILL.md` once, at the
+The quality of the prose comes from getkoi's `en-us` skill. Read its `SKILL.md` on activation, at the
 first of these paths that exists, and follow it in every reply and every session file:
 
 - `~/.claude/skills/en-us/SKILL.md`

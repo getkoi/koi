@@ -13,7 +13,9 @@ same time as the conversation.
 
 ## Decision
 
-1. **Baku is a skill, `skills/baku/`, invoked with `/baku`.** For the rest of the session the agent
+1. **Baku is a skill, `skills/baku/`, invoked with `/baku` and only by the user**
+   (`disable-model-invocation`), so its description costs no context in a session that never
+   calls it. For the rest of the session the agent
    is a conversation partner that also places every idea on disk, quietly. It is optional, like the yokai
    helper skill, and it is not a second method: planning and execution stay with junji and yokai.
 2. **One folder per session, `.baku/<session id>/`, in the directory the agent was started in.**
@@ -38,7 +40,8 @@ same time as the conversation.
    changes.
    **Notes are filed without a word, and a thread opens late.** A note carries a topic
    (`#<slug>`) and goes to `MEMORY.md`. A topic becomes a thread when the user asks, when it needs
-   a run, or when it has grown past one idea; the thread starts from the topic's lines. The agent
+   a run, or when it holds five notes; the append that files a note returns the topic's count,
+   so the agent knows without reading the file. The thread starts from the topic's lines. The agent
    ends a reply with a one-line notice only for an event: a thread opened or changed state, a run
    started or returned, a pending decision, two topics in conflict, a corrected note. Opening a
    thread for each idea and announcing each saved note was the first design; it interrupted the
@@ -46,8 +49,8 @@ same time as the conversation.
 4. **The transcript is the safety net.** The agent's own log of the session survives compaction, so
    a detail that earned no note can still be searched. Two hooks in the skill's front matter cover
    the compaction itself: `PreCompact` tells the summary to keep the session folder and the current
-   thread, and `SessionStart` with matcher `compact` prints the transcript's path and `INDEX.md`
-   back into the context. Both read the hook input with `sed`, so they need neither `jq` nor koi.
+   thread, and `SessionStart` with matcher `compact` prints the transcript's path, `INDEX.md` and the
+   topics of `MEMORY.md` with their counts back into the context. Both read the hook input with `sed`, so they need neither `jq` nor koi.
    A skill cannot read how full the context is, which is why notes are written in the turn itself.
 5. **A thread can start runs.** A run is work that leaves the agent's context and returns with a
    result: an `investigation` (a background subagent that reads), a `consolidation` (see 7), a `plan` (`junji begin` and
