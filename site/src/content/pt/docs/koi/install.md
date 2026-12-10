@@ -157,6 +157,29 @@ Se o `getkoi.dev` estiver fora do ar, ele consulta a API do GitHub. Sem token, o
 
 O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
 
+## Testar uma branch
+
+Isto é para quem trabalha no próprio Koi. O comando compila do código-fonte, então precisa do Git e de um toolchain Rust.
+
+```bash
+koi try minha-branch
+```
+
+O `koi try` compila o `koi` e o `yokai` a partir de uma branch, uma tag, um commit ou o número de um pull request. Até você encerrar, o `koi` e o `yokai` instalados rodam esse build, e as skills que o `koi setup` instalou são trocadas pelas da branch.
+
+- Dentro de um checkout do Koi, a branch é lida desse checkout, com push ou sem. Só o que está em commit entra no build.
+- Fora de um checkout, e para o número de um pull request, como `koi try 164`, ela vem do GitHub.
+- `koi try` sem mais nada mostra o que está ativo.
+- O `koi doctor` e o `koi` mostram uma linha `tryout` enquanto houver um ativo.
+
+```bash
+koi try --off
+```
+
+O `koi try --off` volta para a versão instalada e devolve as skills que foram trocadas. A versão instalada nunca é substituída, então isso funciona mesmo quando o build não inicia. Com `--purge`, ele também apaga o cache de build, que ocupa algumas centenas de megabytes.
+
+Enquanto um tryout está ativo, o `koi update` se recusa a rodar. O modo sandbox fica fora do tryout: ele continua baixando o `yokai` Linux da release.
+
 ## Modo sandbox
 
 O modo sandbox não pede nada a mais. Na primeira execução em sandbox, o Yokai baixa da release do GitHub o `yokai` para Linux da mesma versão, confere o sha256 e guarda uma cópia. `yokai doctor` mostra qual cópia será usada. Veja [Sandboxes](/docs/yokai/sandbox#binários-linux).

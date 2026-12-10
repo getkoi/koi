@@ -16,8 +16,10 @@ disposable context windows. It ships as method + runtimes:
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
   wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
   release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update` (a live screen too, ADR-0018), `koi doctor`,
-  `koi board status|move` (the JSON board tool), bare `koi` (a read-only status panel, ADR-0017), and `koi agents list|install|update|remove` (ACP agents
-  from the public ACP registry, checksummed, never installed during a run; ADR-0073).
+  `koi board status|move` (the JSON board tool), bare `koi` (a read-only status panel, ADR-0017), `koi agents list|install|update|remove` (ACP agents
+  from the public ACP registry, checksummed, never installed during a run; ADR-0073), and
+  `koi try <ref>` / `koi try --off` (for contributors: koi and yokai built from a git ref, run in
+  place of the installed release; ADR-0021).
 - **Junji** creates its folders and copies templates itself, and needs `koi` for board operations:
   when `koi` is missing the skill stops and asks the user to install it (hand edits only after an
   explicit decline). It requires runnable verification commands, human gates and commits; sensor
@@ -42,8 +44,8 @@ disposable context windows. It ships as method + runtimes:
   - `crates/koi-board/` — the one JSON board implementation (status, move, locked atomic edits) that
     `koi board` and yokai share.
   - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs, the daily
-    release notice, and the ACP registry types plus agent resolution (`registry`, `acp_agents`),
-    shared by koi and yokai.
+    release notice, the ACP registry types plus agent resolution (`registry`, `acp_agents`), and
+    the tryout record both binaries read at startup (`tryout`), shared by koi and yokai.
 - [`skills/`](skills/) — the exported skills:
   - `skills/junji/` — the **junji** method skill: thin `SKILL.md` + `verbs/` (progressive
     disclosure), `templates/`, thin `references/`
@@ -91,6 +93,8 @@ Some yokai TUI tests need a real terminal; run the suite under a pty when there 
 and one `vX.Y.Z` tag cover the crates, both skills, the skills archive and the plugin manifests
 (framework ADR-0014/0015). To try `koi setup` locally, build the archive with
 `bash scripts/package-skills.sh` and pass `--skills-archive`, always with a temporary `HOME`.
+To run a branch as the machine's koi, `koi try <ref>` builds it and `koi try --off` returns to the
+installed release ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 The site in [`site/`](site/) is a TanStack Start project built with Nitro, on Node 24 and pnpm 12: from
 `site/`, `pnpm install --frozen-lockfile`, then `pnpm dev` / `pnpm run check` / `pnpm test` /

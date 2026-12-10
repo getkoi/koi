@@ -4,7 +4,9 @@
 //! driver) at this binary's version; `koi update` moves koi and yokai to a newer release and
 //! re-syncs the skills; `koi doctor` reports what is installed; `koi board` is the board tool the
 //! junji skill and yokai's turn prompts call (framework ADR-0015); `koi agents` installs ACP
-//! agents from the public ACP registry, explicitly and checksum-verified (driver ADR-0073).
+//! agents from the public ACP registry, explicitly and checksum-verified (driver ADR-0073);
+//! `koi try` builds koi and yokai from a git ref and runs them in place of the installed release
+//! (framework ADR-0021).
 
 mod agents;
 mod board;
@@ -14,6 +16,7 @@ mod progress;
 mod setup;
 mod skills;
 mod status;
+mod tryout;
 mod ui;
 mod update;
 mod yokai;
@@ -50,9 +53,12 @@ enum Command {
     Board(board::Args),
     /// List, install, update and remove ACP agents from the ACP registry.
     Agents(agents::Args),
+    /// For contributors: build koi and yokai from a branch and run them in place of the release.
+    Try(tryout::Args),
 }
 
 fn main() -> ExitCode {
+    run_the_tryout();
     let cli = Cli::parse();
     let Some(command) = cli.command else {
         return bare();
@@ -66,6 +72,7 @@ fn main() -> ExitCode {
         Command::Update(args) => update::run(&args),
         Command::Doctor => doctor::run(),
         Command::Agents(args) => agents::run(&args),
+        Command::Try(args) => tryout::run(&args),
     };
     match result {
         Ok(code) => code,
@@ -74,6 +81,19 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// While a tryout is active, every command runs the tryout's koi (framework ADR-0021), except
+/// `try`, which ends it, and `update`, which is about the installed release. `koi board` is run
+/// by agents and yokai, so it gets no notice.
+fn run_the_tryout() {
+    let first = std::env::args_os().nth(1);
+    let first = first.as_deref().and_then(|a| a.to_str());
+    if matches!(first, Some("try" | "update")) {
+        return;
+    }
+    let notice = first != Some("board") && std::io::stderr().is_terminal();
+    koi_shared::tryout::redirect("koi", notice);
 }
 
 /// `koi` with no command: the status panel for a person at a terminal (framework ADR-0017);

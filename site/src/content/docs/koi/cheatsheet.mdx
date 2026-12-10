@@ -26,6 +26,8 @@ To run the phases outside the chat, replace `goal` with `yokai` in a terminal.
 | `koi setup --yes` | The same with defaults and no questions. Use it in CI |
 | `koi doctor` | Checks versions, skills per agent and the PATH, and runs `yokai doctor` |
 | `koi update` | Updates koi and Yokai, then syncs the skills again |
+| `koi try my-branch` | For contributors. Builds koi and Yokai from a branch, tag, commit or pull request number and runs them in place of the release |
+| `koi try --off` | Returns to the installed release and its skills |
 | `koi agents list` | Lists the ACP agents, verified or not, and where each one resolves |
 | `koi agents install claude` | Installs an agent from the ACP registry, with a checksum |
 | `koi agents update` | Updates the agents koi installed. It never runs during a run |

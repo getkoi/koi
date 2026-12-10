@@ -23,6 +23,8 @@ Para rodar as fases fora do chat, troque o `goal` por `yokai` no terminal.
 | `koi setup --yes` | O mesmo com os padrões, sem perguntas. Serve para o CI |
 | `koi doctor` | Confere versões, skills por agente e o PATH, e roda o `yokai doctor` |
 | `koi update` | Atualiza o koi e o Yokai e depois sincroniza as skills |
+| `koi try minha-branch` | Para quem contribui. Compila o koi e o Yokai de uma branch, tag, commit ou número de pull request e roda esse build no lugar da release |
+| `koi try --off` | Volta para a versão instalada e as skills dela |
 | `koi agents list` | Lista os agentes ACP, verificados ou não, e onde cada um resolve |
 | `koi agents install claude` | Instala um agente do registry ACP, com checksum |
 | `koi agents update` | Atualiza os agentes que o koi instalou. Nunca roda durante uma execução |

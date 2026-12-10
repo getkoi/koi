@@ -435,6 +435,15 @@ fn synced(printed: &str, version: &str) -> Outcome {
 }
 
 pub fn run(args: &Args) -> Result<ExitCode> {
+    // A tryout runs in place of the install an update would move (framework ADR-0021).
+    if let Some(tryout) =
+        koi_shared::tryout::dir().and_then(|d| koi_shared::tryout::Tryout::load(&d))
+    {
+        bail!(
+            "a tryout of {} is active; end it with `koi try --off`, then run `koi update`",
+            tryout.label()
+        );
+    }
     if let Err(e) = receipt("koi") {
         bail!(
             "{e:#}.\nReinstall with:\n  curl --proto '=https' --tlsv1.2 -LsSf {} | sh",
