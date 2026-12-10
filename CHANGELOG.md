@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.16](https://github.com/getkoi/koi/compare/v1.0.0-alpha.15...v1.0.0-alpha.16) (2026-12-10)
+
+
+### Bug Fixes
+
+* **koi:** koi setup during a tryout installs the tried ref's skills ([#167](https://github.com/getkoi/koi/issues/167)) ([cbca430](https://github.com/getkoi/koi/commit/cbca43034b45abfe9473b870dd3fccb19b54284d))
+
 ## [1.0.0-alpha.15](https://github.com/getkoi/koi/compare/v1.0.0-alpha.14...v1.0.0-alpha.15) (2026-12-10)
 
 
