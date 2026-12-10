@@ -11,6 +11,8 @@ ou quando a entrega está pronta para testar.
   ou agente pode seguir com a próxima fase.
 - **Yokai** (opcional) executa as fases sozinho, no terminal, num servidor ou no CI, e confere
   cada resultado no disco.
+- **Baku** (opcional) serve para a conversa antes do plano: guarda cada ideia de uma sessão longa
+  e caótica como uma thread em disco, e acompanha os planos e as runs que essas threads iniciam.
 
 De graça, para sempre, e de código aberto. **Documentação: [getkoi.dev](https://www.getkoi.dev)**
 
@@ -39,6 +41,11 @@ No seu projeto, dentro do agente de código:
 /junji refine   # divide em fases
 /junji next     # implementa, verifica e faz o commit de uma fase
 ```
+
+Antes de existir um plano, comece uma sessão com `/baku` e pense em voz alta. O Baku guarda as
+ideias por assunto, sem interromper, em `.baku/` nessa pasta, abre uma thread quando um assunto
+cresce, manda a leitura pesada para subagentes e escreve um brief para cada ideia que estiver
+pronta (`/baku colher`). `koi baku` lista as sessões da pasta no terminal.
 
 Para deixar o resto rodar sozinho, use `/junji goal`, ou `yokai setup` e depois `yokai` no
 terminal. O Yokai usa o binário ACP do agente que está no seu `PATH`, ou um que você instala do

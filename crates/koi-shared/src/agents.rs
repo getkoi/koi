@@ -1,6 +1,7 @@
 //! Coding agents and the koi skills installed for them.
 //!
-//! `koi setup` detects agents and copies the junji (and optional yokai helper) skill into their
+//! `koi setup` detects agents and copies the junji skill (and the optional yokai helper and baku
+//! skills) into their
 //! user skill folders; `koi doctor` reports what each agent can see; yokai only points at
 //! `koi setup` when the method skill is missing. Execution never needs an installed skill:
 //! yokai reads repository files.
@@ -22,7 +23,7 @@ pub struct Skill {
 /// Adds the getkoi marketplace to Claude Code; run once before `/plugin install`.
 pub const CLAUDE_MARKETPLACE: &str = "/plugin marketplace add getkoi/koi";
 
-/// Both skills ship from the getkoi/koi repository under `skills/` and in the release's
+/// Every skill ships from the getkoi/koi repository under `skills/` and in the release's
 /// `koi-skills.tar.gz`.
 pub const JUNJI: Skill = Skill {
     name: "junji",
@@ -38,7 +39,15 @@ pub const YOKAI_HELPER: Skill = Skill {
     optional: true,
 };
 
-pub const ALL: [Skill; 2] = [JUNJI, YOKAI_HELPER];
+/// The ideation skill: topics, threads and runs under `.baku/` (framework ADR-0022).
+pub const BAKU: Skill = Skill {
+    name: "baku",
+    install: "npx skills add getkoi/koi --skill baku",
+    claude_plugin: "/plugin install baku@getkoi",
+    optional: true,
+};
+
+pub const ALL: [Skill; 3] = [JUNJI, YOKAI_HELPER, BAKU];
 
 impl Skill {
     /// Install hint for `agent`: `koi setup`, then the `npx skills` command, plus the plugin
@@ -53,6 +62,15 @@ impl Skill {
             String::new()
         };
         format!("koi setup, or {}{plugin}", self.install)
+    }
+
+    /// The name reports show: the yokai skill is a helper of the driver of the same name.
+    pub fn title(&self) -> String {
+        if *self == YOKAI_HELPER {
+            format!("{} helper", self.name)
+        } else {
+            self.name.to_string()
+        }
     }
 }
 
@@ -304,7 +322,11 @@ pub fn first_run_hint(
     }
     let mut missing_skills: Vec<(Skill, &str)> = Vec::new();
     for agent in agents {
-        for s in missing(agent, repo, homes) {
+        // Yokai's hint is about running a project; baku is not part of that.
+        for s in missing(agent, repo, homes)
+            .into_iter()
+            .filter(|s| *s != BAKU)
+        {
             if !missing_skills.iter().any(|(known, _)| *known == s) {
                 missing_skills.push((s, agent));
             }
@@ -356,6 +378,7 @@ mod tests {
 
         install(&home.path().join(".claude/skills"), "junji");
         install(&repo.path().join(".claude/skills"), "yokai");
+        install(&repo.path().join(".claude/skills"), "baku");
         assert!(missing("claude", repo.path(), &Homes::at(home.path())).is_empty());
 
         let home2 = tempfile::tempdir().unwrap();
@@ -369,6 +392,17 @@ mod tests {
             missing("claude", repo.path(), &Homes::at(home2.path())),
             vec![JUNJI]
         );
+        // The first-run hint is about running a project: it never names baku.
+        let marker = tempfile::tempdir().unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        let hint = first_run_hint(
+            &["claude".to_string()],
+            empty.path(),
+            &Homes::at(home2.path()),
+            marker.path(),
+        );
+        assert_eq!(hint.len(), 1, "{hint:?}");
+        assert!(hint[0].contains("`junji`"), "{hint:?}");
     }
 
     #[test]

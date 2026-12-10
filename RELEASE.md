@@ -3,18 +3,18 @@
 koi is one repository with one version ([ADR-0014](docs/adr/0014-one-repository.md)). A release
 `vX.Y.Z` covers, from the same commit:
 
-- the `koi` binary (`crates/koi`: `setup`, `update`, `doctor`, `board`; [ADR-0015](docs/adr/0015-koi-cli.md)),
+- the `koi` binary (`crates/koi`: `setup`, `update`, `doctor`, `board`, `baku`; [ADR-0015](docs/adr/0015-koi-cli.md)),
 - the `yokai` binary (`crates/yokai`; `crates/tori`, `crates/koi-board` and `crates/koi-shared` are
   internal and `publish = false`),
-- the junji method skill (`skills/junji`) and the yokai helper skill (`skills/yokai`), also packed
-  as the release asset `koi-skills.tar.gz`,
-- the Claude Code marketplace (`.claude-plugin/marketplace.json`, plugins `junji` and `yokai`) and
+- the junji method skill (`skills/junji`), the yokai helper skill (`skills/yokai`) and the baku
+  ideation skill (`skills/baku`), also packed as the release asset `koi-skills.tar.gz`,
+- the Claude Code marketplace (`.claude-plugin/marketplace.json`, plugins `junji`, `yokai` and `baku`) and
   the Codex plugin (`.codex-plugin/plugin.json`, listed in `.agents/plugins/marketplace.json`),
 - the site in `site/`, which Vercel deploys from `main` with root directory `site/` (not tied to tags).
 
 `koi` and `yokai` ship as binaries of the same version. Users run `koi-installer.sh`, then
 `koi setup`, which copies the skills from that release's `koi-skills.tar.gz` and runs the same
-release's `yokai-installer.sh`. `npx skills add getkoi/koi --skill junji` (or `--skill yokai`) and the
+release's `yokai-installer.sh`. `npx skills add getkoi/koi --skill junji` (or `--skill yokai`, `--skill baku`) and the
 Claude Code plugins still work, at whatever commit the default branch holds.
 
 Two tools do the work:
@@ -38,7 +38,7 @@ sets the same version in:
 | `crates/{koi,koi-board,koi-shared,yokai,tori}/Cargo.toml` | `package.version` |
 | `Cargo.lock` | the `koi`, `koi-board`, `koi-shared`, `yokai` and `tori` entries |
 | `skills/junji/SKILL.md` | `metadata.version` and the pinned `koi-installer.sh` URL in **Requires koi** (inside version blocks) |
-| `skills/yokai/SKILL.md` | `metadata.version` (marked line) |
+| `skills/yokai/SKILL.md`, `skills/baku/SKILL.md` | `metadata.version` (marked line) |
 | `.claude-plugin/marketplace.json` | every `plugins[].version` |
 | `.codex-plugin/plugin.json` | `version` |
 | `README.md`, `README.pt-BR.md`, `RELEASE.md`, `install.sh`, `site/src/content/{docs,pt/docs}/koi/install.*` | the `v<version>` in the pinned installer URL (inside version blocks) |

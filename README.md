@@ -11,6 +11,8 @@ ready to try.
   can pick up the next phase.
 - **Yokai** (optional) drives the phases on its own, in a terminal, on a server or in CI, and
   verifies each result on disk.
+- **Baku** (optional) is for the conversation before the plan: it keeps every idea of a long,
+  chaotic session as a thread on disk, and tracks the plans and runs those threads start.
 
 Free forever and open source. **Docs: [getkoi.dev](https://www.getkoi.dev)**
 
@@ -39,6 +41,11 @@ In your project, inside your coding agent:
 /junji refine   # split it into phases
 /junji next     # build, verify and commit one phase
 ```
+
+Before there is a plan, start a session with `/baku` and think out loud. Baku files ideas
+quietly by topic under `.baku/` in that directory, opens a thread when a topic has grown, sends
+heavy reading to subagents, and writes a brief for each idea that is ready (`/baku harvest`).
+`koi baku` lists the directory's sessions from a terminal.
 
 To let the rest run on its own, use `/junji goal`, or `yokai setup` and then `yokai` in a
 terminal. Yokai uses the agent's ACP binary from your `PATH`, or one you install from the ACP

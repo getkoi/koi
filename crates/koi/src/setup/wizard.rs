@@ -129,10 +129,10 @@ impl Answers {
         }
         choices.push(Choice {
             ask: Ask::Helper,
-            name: "yokai helper skill",
+            name: "optional skills",
             sides: ["Yes", "No"],
             first: ctx.helper,
-            what: "prepares checks and model tiers".into(),
+            what: "yokai helper (checks, model tiers) and baku (ideation)".into(),
         });
         if ctx.source.is_none() && ctx.npx {
             choices.push(Choice {
@@ -338,7 +338,7 @@ impl<'a> Screen<'a> {
                     extras.push("yokai driver");
                 }
                 if plan.helper {
-                    extras.push("yokai helper skill");
+                    extras.push("optional skills");
                 }
                 if plan.source == Source::Npx {
                     extras.push("skills through npx");

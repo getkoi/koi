@@ -114,6 +114,10 @@
         },
         {
           "type": "generic",
+          "path": "skills/baku/SKILL.md"
+        },
+        {
+          "type": "generic",
           "path": "skills/junji/SKILL.md"
         },
         {

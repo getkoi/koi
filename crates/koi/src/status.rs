@@ -64,13 +64,7 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
 
     // Skills: each copy once, with the agents that read it.
     let skills = doctor::skills(repo, homes, path_var);
-    let skill_name = |skill: &koi_shared::agents::Skill| {
-        if skill.optional {
-            format!("{} helper", skill.name)
-        } else {
-            skill.name.to_string()
-        }
-    };
+    let skill_name = |skill: &koi_shared::agents::Skill| skill.title();
     let mut rows = Vec::new();
     if !skills.junji_somewhere {
         suggest(
@@ -488,7 +482,7 @@ mod tests {
     #[test]
     fn a_current_install_points_at_junji_begin() {
         let home = tempfile::tempdir().unwrap();
-        for skill in ["junji", "yokai"] {
+        for skill in ["junji", "yokai", "baku"] {
             install(&home.path().join(".claude/skills"), skill, VERSION);
         }
         let found = Found {
@@ -506,6 +500,7 @@ mod tests {
             [
                 (Mark::Good, "junji", "Claude Code, OpenCode"),
                 (Mark::Good, "yokai helper", "Claude Code, OpenCode"),
+                (Mark::Good, "baku", "Claude Code, OpenCode"),
             ]
         );
         assert_eq!(section(&status, "Driver")[0].mark, Mark::Good);
@@ -615,6 +610,7 @@ mod tests {
         for dir in [".claude/skills", ".agents/skills", ".cursor/skills"] {
             install(&home.path().join(dir), "junji", VERSION);
             install(&home.path().join(dir), "yokai", VERSION);
+            install(&home.path().join(dir), "baku", VERSION);
         }
         let status = gather(&Homes::at(home.path()), home.path(), None, nothing());
         let agents = "Claude Code, OpenCode, Codex, Gemini CLI, Cursor";
