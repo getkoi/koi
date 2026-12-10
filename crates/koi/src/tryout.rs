@@ -94,6 +94,7 @@ fn on(dir: &Path, homes: &Homes, reference: &str, repo: Option<&str>) -> Result<
     println!("▸ building koi and yokai at {short} (cargo build --release)");
     build(&src)?;
     place(&src, dir)?;
+    pack_skills(&src, dir)?;
 
     let version = crate::yokai::version(&tryout::bin(dir, "koi"))
         .context("the built koi does not report a version")?;
@@ -153,6 +154,7 @@ fn off(dir: &Path, homes: &Homes, purge: bool) -> Result<()> {
     for folder in ["bin", "skills"] {
         remove(&dir.join(folder))?;
     }
+    let _ = fs::remove_file(tryout::skills_archive(dir));
     if purge {
         remove(&dir.join("src"))?;
         println!("✓ deleted the checkout and its build cache");
@@ -323,6 +325,33 @@ fn place(src: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Packs the checkout's skills as `<tryout>/koi-skills.tar.gz`, shaped like a release's archive,
+/// for the tryout's `koi setup` (which the installed koi points at it). Every skill folder of the
+/// checkout goes in: the ref may have skills this koi does not know.
+fn pack_skills(src: &Path, dir: &Path) -> Result<()> {
+    let archive = tryout::skills_archive(dir);
+    let staged = dir.join(format!(".{}.new", koi_shared::SKILLS_ARCHIVE));
+    let file =
+        fs::File::create(&staged).with_context(|| format!("creating {}", staged.display()))?;
+    let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let mut tar = tar::Builder::new(gz);
+    let skills = src.join("skills");
+    let mut names: Vec<_> = fs::read_dir(&skills)
+        .with_context(|| format!("reading {}", skills.display()))?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().join("SKILL.md").is_file())
+        .map(|entry| entry.file_name())
+        .collect();
+    names.sort();
+    for name in names {
+        tar.append_dir_all(&name, skills.join(&name))
+            .with_context(|| format!("packing the {} skill", name.to_string_lossy()))?;
+    }
+    tar.into_inner()?.finish()?;
+    fs::rename(&staged, &archive)?;
+    Ok(())
+}
+
 /// Replaces every koi-installed skill copy with the checkout's, keeping the copy that was there
 /// under `<tryout>/skills/` the first time. The record names each kept copy before its skill is
 /// replaced, so an interrupted run can still be undone. Returns the replaced paths.
@@ -460,6 +489,13 @@ mod tests {
         fs::write(dir.join("SKILL.md"), body).unwrap();
     }
 
+    /// A skill of the checkout, at the version this koi accepts from an archive.
+    const SKILL: &str = concat!(
+        "---\nversion: \"",
+        env!("CARGO_PKG_VERSION"),
+        "\"\n---\nfrom the branch\n"
+    );
+
     fn tryout_of(reference: &str) -> Tryout {
         Tryout {
             reference: reference.into(),
@@ -479,8 +515,10 @@ mod tests {
         let installed = homes.home.join(".claude/skills/junji");
         skill(&installed, "released");
         fs::write(installed.join("only-in-release.md"), "").unwrap();
-        skill(&src.join("skills/junji"), "from the branch");
-        skill(&src.join("skills/yokai"), "helper from the branch");
+        for known in koi_shared::agents::ALL {
+            skill(&src.join("skills").join(known.name), SKILL);
+        }
+        skill(&src.join("skills/only-on-the-branch"), SKILL);
         for program in PROGRAMS {
             let built = src.join("target/release").join(program);
             fs::create_dir_all(built.parent().unwrap()).unwrap();
@@ -488,13 +526,20 @@ mod tests {
         }
 
         place(&src, &dir).unwrap();
+        pack_skills(&src, &dir).unwrap();
+        let packed = skills::unpack(tryout::skills_archive(&dir).to_str().unwrap()).unwrap();
+        assert_eq!(
+            fs::read_to_string(packed.path(&koi_shared::agents::JUNJI).join("SKILL.md")).unwrap(),
+            SKILL,
+            "the tryout's setup copies the ref's skills, not a release's"
+        );
         let mut first = tryout_of("one");
         first.save(&dir).unwrap();
         let replaced = replace_skills(&src, &dir, &homes, &mut first).unwrap();
         assert_eq!(replaced, vec![installed.clone()]);
         assert_eq!(
             fs::read_to_string(installed.join("SKILL.md")).unwrap(),
-            "from the branch"
+            SKILL
         );
         assert!(
             !homes.home.join(".claude/skills/yokai").exists(),
@@ -517,6 +562,7 @@ mod tests {
         assert!(installed.join("only-in-release.md").is_file());
         assert_eq!(Tryout::load(&dir), None);
         assert!(!dir.join("bin").exists() && !dir.join("skills").exists());
+        assert!(!tryout::skills_archive(&dir).exists());
         assert!(src.is_dir(), "the build cache is kept");
 
         off(&dir, &homes, true).unwrap();

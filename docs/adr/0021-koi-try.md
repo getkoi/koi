@@ -35,10 +35,15 @@ Only contributors need this, and they have a Rust toolchain.
    `skills/<name>`, with no version check. The copy that was there is kept in `<tryout>/skills`
    before it is replaced, and the record names it first. Skills that are symlinks or come from a
    plugin are left alone.
-7. **`koi try --off` ends it.** It puts the kept skill copies back, deletes the record and
-   `<tryout>/bin`. `--purge` also deletes the clone and its build cache. Bare `koi try` says what
-   is active.
-8. **A tryout's build says what it is.** Its `koi doctor` and bare `koi` panel show a `tryout`
+7. **A tryout's `koi setup` installs the ref's skills.** `koi try` packs the checkout's `skills/`
+   as `<tryout>/koi-skills.tar.gz`, and the installed koi names it in `KOI_SKILLS_ARCHIVE` when it
+   hands a command over. Without it the setup would download the skills archive of the release
+   with the build's version: another commit's skills, missing any skill the ref adds, or no
+   release at all. An archive the user named stays.
+8. **`koi try --off` ends it.** It puts the kept skill copies back, deletes the record,
+   `<tryout>/bin` and the packed skills. `--purge` also deletes the clone and its build cache.
+   Bare `koi try` says what is active.
+9. **A tryout's build says what it is.** Its `koi doctor` and bare `koi` panel show a `tryout`
    row with the ref and the commit, and `koi doctor` leaves out the PATH rows, which would report
    the installed binaries as shadowing it.
 
@@ -52,4 +57,6 @@ Only contributors need this, and they have a Rust toolchain.
 - A second `koi try` over an active one replaces the binaries and the skills, and keeps the first
   kept copies as the ones `--off` restores.
 - A failed fetch or build leaves the active tryout, if any, as it was.
+- A skill copy that `koi setup` adds during a tryout, for an agent that had none, is not one the
+  tryout replaced: `--off` leaves it, at the ref's content. `koi setup` installs the release's again.
 - The build cache is several hundred megabytes and stays until `--off --purge`.

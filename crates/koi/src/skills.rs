@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const ARCHIVE_ENV: &str = "KOI_SKILLS_ARCHIVE";
+pub const ARCHIVE_ENV: &str = koi_shared::SKILLS_ARCHIVE_ENV;
 
 /// Unpacked skills, removed when dropped.
 pub struct Unpacked {

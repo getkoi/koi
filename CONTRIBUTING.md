@@ -49,7 +49,8 @@ koi try                # what is active
 koi try --off          # back to the installed release and its skills
 ```
 
-Only committed work is built. The installed release is never replaced, so `koi try --off` works
+Only committed work is built. `koi setup` during a tryout installs that ref's skills, not a
+release's. The installed release is never replaced, so `koi try --off` works
 even when the build does not. `koi update` refuses while a tryout is active.
 
 ### Site

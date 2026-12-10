@@ -19,6 +19,9 @@ pub fn release_asset_url(version: &str, asset: &str) -> String {
 /// The skills archive each release publishes next to the binaries.
 pub const SKILLS_ARCHIVE: &str = "koi-skills.tar.gz";
 
+/// Names the skills archive `koi setup` copies from, a path or URL, in place of the release's.
+pub const SKILLS_ARCHIVE_ENV: &str = "KOI_SKILLS_ARCHIVE";
+
 #[cfg(test)]
 mod tests {
     #[test]
