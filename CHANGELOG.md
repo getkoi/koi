@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.0.0-alpha.15](https://github.com/getkoi/koi/compare/v1.0.0-alpha.14...v1.0.0-alpha.15) (2026-12-10)
+
+
+### Features
+
+* **koi:** koi try runs koi and yokai built from a git ref ([#166](https://github.com/getkoi/koi/issues/166)) ([f12bb69](https://github.com/getkoi/koi/commit/f12bb69df8343b3aeaa6c0704d50d5009e9433f4))
+
+
+### Bug Fixes
+
+* **koi:** find releases through the koi site, not GitHub's API, in koi update ([#164](https://github.com/getkoi/koi/issues/164)) ([7dc0948](https://github.com/getkoi/koi/commit/7dc09484b73c1729107b9eeaadb257a97fdb473b))
+
+
+### Documentation
+
+* **site:** reorganize the handbook, rewrite Yokai and add a Guides tab ([#162](https://github.com/getkoi/koi/issues/162)) ([35f9d5d](https://github.com/getkoi/koi/commit/35f9d5d36e156be42cdcea7c70696b1456a12850))
+
 ## [1.0.0-alpha.14](https://github.com/getkoi/koi/compare/v1.0.0-alpha.13...v1.0.0-alpha.14) (2026-12-08)
 
 
