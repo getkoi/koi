@@ -3,6 +3,8 @@
 //! The check never runs in CI, headless runs, the yokai sandbox or without a terminal, and at
 //! most once a day. A run only reads the cached release list; when the cache is older than a day
 //! it records the attempt and starts a detached `curl` that refreshes the list for a later run.
+//! The list comes from the koi site, which asks GitHub with its own token and caches the answer;
+//! GitHub's API, 60 requests an hour per IP address without a token, is the fallback.
 //! Nothing is ever installed: updating is `koi update`, run by the user.
 
 use serde::{Deserialize, Serialize};
@@ -12,8 +14,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// The release list the koi site serves: GitHub's list, cut down to the fields read here.
+pub const RELEASES_URL: &str = "https://www.getkoi.dev/releases.json";
 /// GitHub's release list for getkoi/koi (newest first; prereleases included).
 pub const RELEASES_API: &str = "https://api.github.com/repos/getkoi/koi/releases?per_page=20";
+/// Names another release list (a mirror, a test server) to read instead of both.
+pub const RELEASES_URL_ENV: &str = "KOI_RELEASES_URL";
 /// Set to any value to disable the check.
 pub const DISABLE_ENV: &str = "KOI_NO_UPDATE_CHECK";
 const DAY: u64 = 24 * 60 * 60;
@@ -73,8 +79,17 @@ pub fn allowed(stderr_is_terminal: bool) -> bool {
 /// none was shown today. Refreshes the cache in the background at most once a day.
 pub fn notice(current: &str) -> Option<String> {
     let dir = cache_dir()?;
-    let url = std::env::var("KOI_RELEASES_URL").unwrap_or_else(|_| RELEASES_API.to_string());
-    check(&dir, current, now(), |dir| refresh(dir, &url))
+    let urls = release_lists();
+    check(&dir, current, now(), |dir| refresh(dir, &urls))
+}
+
+/// Where the release list is read, in the order to try: `KOI_RELEASES_URL` alone when set, else
+/// the koi site and then GitHub's API.
+pub fn release_lists() -> Vec<String> {
+    match std::env::var(RELEASES_URL_ENV) {
+        Ok(url) if !url.is_empty() => vec![url],
+        _ => vec![RELEASES_URL.to_string(), RELEASES_API.to_string()],
+    }
 }
 
 fn now() -> u64 {
@@ -130,25 +145,40 @@ fn check(dir: &Path, current: &str, now: u64, refresh: impl FnOnce(&Path)) -> Op
 /// The newest installable version above `current` in a GitHub release list: published, and with
 /// its build's files attached. Prereleases count only while `current` is itself a prerelease.
 pub fn newer_release(releases_json: &[u8], current: &str) -> Option<String> {
-    let current = semver::Version::parse(current).ok()?;
-    let releases: Vec<Release> = serde_json::from_slice(releases_json).ok()?;
-    releases
+    let prereleases = !semver::Version::parse(current).ok()?.pre.is_empty();
+    newest_above(releases_json, current, prereleases)
+        .ok()
+        .flatten()
+}
+
+/// [`newer_release`] with the prerelease choice made by the caller. An `Err` means the list or
+/// `current` could not be read, which is not the same as "nothing newer".
+pub fn newest_above(
+    releases_json: &[u8],
+    current: &str,
+    prereleases: bool,
+) -> Result<Option<String>, String> {
+    let current = semver::Version::parse(current).map_err(|e| format!("{current}: {e}"))?;
+    let releases: Vec<Release> = serde_json::from_slice(releases_json)
+        .map_err(|e| format!("the release list is not valid: {e}"))?;
+    Ok(releases
         .iter()
         .filter(|r| r.installable())
         .filter_map(|r| semver::Version::parse(r.tag_name.trim_start_matches('v')).ok())
-        .filter(|v| v.pre.is_empty() || !current.pre.is_empty())
+        .filter(|v| v.pre.is_empty() || prereleases)
         .filter(|v| *v > current)
         .max()
-        .map(|v| v.to_string())
+        .map(|v| v.to_string()))
 }
 
-/// Start a detached `curl` that writes the release list atomically; never waits for it.
-fn refresh(dir: &Path, url: &str) {
-    let script = r#"( tmp="$1/releases.json.$$" && curl -fsSL -m 10 -H 'Accept: application/vnd.github+json' -o "$tmp" "$2" && mv "$tmp" "$1/releases.json"; rm -f "$tmp" ) >/dev/null 2>&1 &"#;
+/// Start a detached `curl` that writes the release list atomically, from the first of `urls`
+/// that answers; never waits for it.
+fn refresh(dir: &Path, urls: &[String]) {
+    let script = r#"( dir="$1"; shift; tmp="$dir/releases.json.$$"; for url in "$@"; do curl -fsSL -m 10 -H 'Accept: application/vnd.github+json' -o "$tmp" "$url" && mv "$tmp" "$dir/releases.json" && break; done; rm -f "$tmp" ) >/dev/null 2>&1 &"#;
     let _ = Command::new("sh")
         .args(["-c", script, "sh"])
         .arg(dir)
-        .arg(url)
+        .args(urls)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -197,6 +227,46 @@ mod tests {
             Some("0.9.0")
         );
         assert_eq!(newer_release(b"not json", "0.8.0"), None);
+    }
+
+    #[test]
+    fn an_unreadable_list_is_an_error_not_an_up_to_date_install() {
+        assert!(newest_above(b"not json", "0.8.0", false).is_err());
+        assert!(newest_above(br#"{"error": "GitHub answered 403"}"#, "0.8.0", false).is_err());
+        assert_eq!(newest_above(b"[]", "0.8.0", false), Ok(None));
+        // `--prerelease` on a stable install follows prereleases too.
+        assert_eq!(
+            newest_above(LIST.as_bytes(), "0.8.0", true)
+                .unwrap()
+                .as_deref(),
+            Some("1.0.0-alpha.2")
+        );
+        assert_eq!(
+            newest_above(LIST.as_bytes(), "0.8.0", false)
+                .unwrap()
+                .as_deref(),
+            Some("0.9.0")
+        );
+    }
+
+    #[test]
+    fn the_refresh_takes_the_first_list_that_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("list.json");
+        std::fs::write(&good, LIST).unwrap();
+        let urls = [
+            format!("file://{}/missing.json", dir.path().display()),
+            format!("file://{}", good.display()),
+        ];
+        refresh(dir.path(), &urls);
+        let cached = dir.path().join("releases.json");
+        for _ in 0..100 {
+            if cached.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(std::fs::read_to_string(cached).unwrap(), LIST);
     }
 
     #[test]

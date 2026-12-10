@@ -1,8 +1,9 @@
 import type { FileRoutesByTo } from "../routeTree.gen";
 export type Language = "pt" | "en";
 export const languages = { pt: "pt-BR", en: "en-US" } as const;
-type Routes = Exclude<keyof FileRoutesByTo, "/">;
-// A new file route requires a public pathname in each language.
+// /releases.json is a server route koi reads, not a page.
+type Routes = Exclude<keyof FileRoutesByTo, "/" | "/releases.json">;
+// A new page route requires a public pathname in each language.
 export const translated = {
   "/$locale": { pt: "/", en: "/en" },
   "/$locale/docs": { pt: "/docs", en: "/en/docs" },

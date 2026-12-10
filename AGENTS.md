@@ -94,7 +94,7 @@ and one `vX.Y.Z` tag cover the crates, both skills, the skills archive and the p
 
 The site in [`site/`](site/) is a TanStack Start project built with Nitro, on Node 24 and pnpm 12: from
 `site/`, `pnpm install --frozen-lockfile`, then `pnpm dev` / `pnpm run check` / `pnpm test` /
-`pnpm run build` / `pnpm start`. Docs prose lives in
+`pnpm run build` / `pnpm start`. Its `/releases.json` route is what `koi update` reads (framework ADR-0020). Docs prose lives in
 [`site/src/content/docs/`](site/src/content/docs/) (MDX in three sections: koi · junji · yokai; Portuguese twins in
 `site/src/content/pt/docs/`). Each page declares one Diátaxis `kind` in its frontmatter; see
 [`site/README.md`](site/README.md) for how to choose it. LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
