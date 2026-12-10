@@ -382,7 +382,18 @@ pub fn run() -> Result<ExitCode> {
         yokai: crate::yokai::find().map(|p| (tilde(&p, &homes), crate::yokai::version(&p))),
         newer: koi_shared::notify::cached_newer(VERSION),
     };
-    let status = gather(&homes, &repo, path_var.as_deref(), found);
+    let mut status = gather(&homes, &repo, path_var.as_deref(), found);
+    // A tryout's build says so above everything else (framework ADR-0021).
+    if let Some(tryout) = koi_shared::tryout::running() {
+        status.sections.insert(
+            0,
+            Section {
+                title: "Tryout",
+                hint: "",
+                rows: vec![crate::tryout::row(&tryout)],
+            },
+        );
+    }
 
     // One row of live region under the panel: the lines go into the scrollback above it, so a
     // panel taller than the window scrolls like any output.

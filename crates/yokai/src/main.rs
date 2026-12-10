@@ -252,8 +252,17 @@ fn asks_turn_help(args: &[String]) -> bool {
     matches!((turn, help), (Some(turn), Some(help)) if turn < help)
 }
 
+fn main() -> Result<()> {
+    // While a tryout is active its yokai runs in place of this one (framework ADR-0021). The
+    // sandbox's inner yokai is a Linux build of its own and is left alone.
+    if !yokai::sandbox::is_inner() {
+        koi_shared::tryout::redirect("yokai", std::io::stderr().is_terminal());
+    }
+    drive()
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn drive() -> Result<()> {
     let a = parse_cli();
     if let Some(Command::Guidance { operation }) = a.command {
         print!("{}", operation.text());

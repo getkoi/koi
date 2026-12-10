@@ -38,6 +38,20 @@ To try `koi setup` against your working tree, build the skills archive and point
 (use a temporary `HOME` to keep your real agent folders untouched).
 `bash scripts/link-skills.sh` symlinks the local skills into `~/.claude/skills` for manual testing.
 
+To run a branch as your koi, use `koi try` ([ADR-0021](docs/adr/0021-koi-try.md)). It builds koi
+and yokai from a branch, a tag, a commit or a pull request number, and your installed `koi` and
+`yokai` run that build, with that ref's skills, until you end it:
+
+```bash
+koi try my-branch      # inside a checkout: that checkout's branch, pushed or not
+koi try 164            # a pull request, from GitHub
+koi try                # what is active
+koi try --off          # back to the installed release and its skills
+```
+
+Only committed work is built. The installed release is never replaced, so `koi try --off` works
+even when the build does not. `koi update` refuses while a tryout is active.
+
 ### Site
 
 The website lives in `site/` (TanStack Start, React and Nitro on Node.js 24 with pnpm 12). From `site/`:

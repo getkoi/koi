@@ -232,13 +232,19 @@ pub fn run() -> Result<ExitCode> {
         version: crate::yokai::version(&path),
         path,
     });
-    let report = gather(
+    let mut report = gather(
         &repo,
         &homes,
         path_var.as_deref(),
         exe.as_deref(),
         yokai.as_ref(),
     );
+    // A tryout's build says so under its own row (framework ADR-0021).
+    if let Some(tryout) = koi_shared::tryout::running() {
+        report.sections[0]
+            .rows
+            .insert(1, crate::tryout::row(&tryout));
+    }
 
     let mut stdout = std::io::stdout();
     let mut printer = Printer::stdout(&mut stdout);
@@ -416,6 +422,10 @@ fn path_row(
     homes: &Homes,
 ) -> Option<Row> {
     let exe = exe?;
+    // A tryout's binaries are not on PATH: the installed ones there run them (ADR-0021).
+    if koi_shared::tryout::running().is_some() {
+        return None;
+    }
     let on_path: Vec<_> = agents::which_all(name, path_var)
         .into_iter()
         .filter_map(|p| p.canonicalize().ok())

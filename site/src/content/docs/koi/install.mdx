@@ -160,6 +160,29 @@ If `getkoi.dev` cannot be reached, it asks GitHub's API instead. GitHub allows 6
 
 `koi` and `yokai` mention a newer release at most once a day ("koi X available — run `koi update`"). They never update on their own, and stay quiet in CI, headless runs and the sandbox.
 
+## Try a branch
+
+This is for people working on Koi itself. It builds from source, so it needs Git and a Rust toolchain.
+
+```bash
+koi try my-branch
+```
+
+`koi try` builds `koi` and `yokai` from a branch, a tag, a commit or a pull request number. Until you end it, your installed `koi` and `yokai` run that build, and the skills `koi setup` installed are replaced with that branch's.
+
+- Inside a Koi checkout, the branch is read from that checkout, pushed or not. Only committed work is built.
+- Anywhere else, and for a pull request number such as `koi try 164`, it comes from GitHub.
+- `koi try` with nothing after it says what is active.
+- `koi doctor` and `koi` show a `tryout` row while one is active.
+
+```bash
+koi try --off
+```
+
+`koi try --off` returns to the installed release and puts the replaced skills back. The installed release is never replaced, so this works even when the build does not start. Add `--purge` to also delete the build cache, which is several hundred megabytes.
+
+While a tryout is active, `koi update` refuses to run. Sandbox mode is not part of a tryout: it still downloads the released Linux `yokai`.
+
 ## Sandbox mode
 
 Sandbox mode needs nothing extra from you. On the first sandbox launch, Yokai downloads the Linux `yokai` for its own version from the GitHub release, checks its sha256 and caches it. `yokai doctor` shows which copy it will use. See [Sandboxes](/en/docs/yokai/sandbox#linux-binaries).
