@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.17](https://github.com/hypo-labs/koi/compare/v1.0.0-alpha.16...v1.0.0-alpha.17) (2026-12-14)
+
+
+### Features
+
+* **site:** install koi with one prompt pasted into a coding agent ([#173](https://github.com/hypo-labs/koi/issues/173)) ([fa9f3a4](https://github.com/hypo-labs/koi/commit/fa9f3a4f2771fa30021cf7741abf47428f35381f))
+
 ## [1.0.0-alpha.16](https://github.com/getkoi/koi/compare/v1.0.0-alpha.15...v1.0.0-alpha.16) (2026-12-10)
 
 
