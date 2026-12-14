@@ -29,6 +29,12 @@ koi setup    # escolha seus agentes de código e instale as skills
 koi doctor   # confira a instalação
 ```
 
+Ou deixe o seu agente de código instalar. Cole este prompt nele:
+
+```text
+Instale o koi nesta máquina: leia https://www.getkoi.dev/install.md e siga os passos.
+```
+
 ## Usar
 
 No seu projeto, dentro do agente de código:

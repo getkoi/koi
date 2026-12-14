@@ -29,6 +29,12 @@ koi setup    # pick your coding agents and install the skills
 koi doctor   # check the install
 ```
 
+Or let your coding agent do it. Paste this prompt into it:
+
+```text
+Install koi on this machine: read https://www.getkoi.dev/install.md and follow it.
+```
+
 ## Use
 
 In your project, inside your coding agent:
