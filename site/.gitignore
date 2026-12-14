@@ -22,5 +22,6 @@ src/generated/
 public/llms*.txt
 public/search.json
 public/read/
+public/install.md
 public/sitemap.xml
 public/robots.txt

@@ -46,6 +46,16 @@ One installer puts the `koi` command on your machine. `koi setup` then installs 
 </div>
 </figure>
 
+## Let your agent install it
+
+If your coding agent is already installed, paste this into it:
+
+<InstallPrompt />
+
+The agent reads [the install guide](https://www.getkoi.dev/install.md), runs the installer and `koi setup --yes`, checks the result with `koi doctor` and tells you what it installed. It installs the Junji skill for every agent it finds and leaves Yokai out; `koi setup --yes` adds Yokai later. Restart the agent afterwards so it loads the skill.
+
+The steps below do the same by hand, with every choice.
+
 ## 1. Install a coding agent
 
 Install a coding agent and sign in to it. For Junji alone, any agent that loads skills works. Yokai supports Claude Code, Codex, Cursor CLI, OpenCode and Google Antigravity.

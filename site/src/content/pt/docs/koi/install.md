@@ -43,6 +43,16 @@ Um instalador coloca o comando `koi` na sua máquina. Depois, `koi setup` instal
 </div>
 </figure>
 
+## Deixe o seu agente instalar
+
+Se o seu agente de código já está instalado, cole isto nele:
+
+<InstallPrompt />
+
+O agente lê [o guia de instalação](https://www.getkoi.dev/install.md), roda o instalador e o `koi setup --yes`, confere o resultado com `koi doctor` e conta o que instalou. Ele instala a skill Junji em todos os agentes que encontrar e deixa o Yokai de fora; `koi setup --yes` adiciona o Yokai depois. Reinicie o agente em seguida para ele carregar a skill.
+
+Os passos abaixo fazem o mesmo à mão, com todas as escolhas.
+
 ## 1. Instale um agente de código
 
 Instale um agente de código e entre na sua conta nele. Para usar só o Junji, serve qualquer agente que carregue skills. O Yokai aceita Claude Code, Codex, Cursor CLI, OpenCode e Google Antigravity.

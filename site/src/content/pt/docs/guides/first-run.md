@@ -15,7 +15,11 @@ Para esta missão, leve três coisas: um repositório Git com testes, o seu agen
 
 ## 1. Instale
 
-Rode o instalador e depois `koi setup`, que põe a skill Junji no seu agente. [Instalar](/docs/koi/install) traz o comando.
+Cole isto no seu agente de código. Ele instala o koi e a skill Junji e confere o resultado:
+
+<InstallPrompt />
+
+Reinicie o agente em seguida para ele carregar a skill. Para instalar à mão, rode o instalador e depois `koi setup`; [Instalar](/docs/koi/install) traz o comando.
 
 <Clip name="getting-started" />
 

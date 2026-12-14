@@ -102,6 +102,7 @@ The site in [`site/`](site/) is a TanStack Start project built with Nitro, on No
 [`site/src/content/docs/`](site/src/content/docs/) (MDX in three sections: koi · junji · yokai; Portuguese twins in
 `site/src/content/pt/docs/`). Each page declares one Diátaxis `kind` in its frontmatter; see
 [`site/README.md`](site/README.md) for how to choose it. LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
+The one-prompt install lives in `site/src/lib/install.ts`: the prompt users paste into their agent (also in both READMEs) and the guide the agent follows, served at `/install.md`.
 
 ## Design context
 

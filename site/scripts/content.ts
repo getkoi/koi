@@ -32,6 +32,11 @@ import { overviewTopic } from "../src/lib/handbook.ts";
 import { isGuide, topicPath } from "../src/lib/i18n.ts";
 import { clipNames, withClips } from "../src/lib/clips.ts";
 import {
+  installGuide,
+  installGuideUrl,
+  withInstallPrompt,
+} from "../src/lib/install.ts";
+import {
   cardSrc,
   cardSrcSet,
   placeholderAttr,
@@ -53,6 +58,9 @@ const plain = (s: string) => s.replace(/<[^>]*>/g, "").replace(/[`*_]/g, "");
 // landing page share one text.
 const withPrompt = (source: string, l: Language) =>
   source.replace(/^<StarterPrompt \/>$/gm, () => "```text\n" + prompt[l] + "\n```");
+// The embeds a docs page may carry: recordings and the install prompt.
+const withEmbeds = (source: string, l: Language, as: "html" | "text" = "html") =>
+  withInstallPrompt(withClips(source, l, as), l, as);
 function normalize(body: string) {
   return body
     .replace(/\]\(\/(koi|junji|yokai)\/docs(?=[/#)])/g, "](/en/docs/$1")
@@ -233,14 +241,14 @@ export function generateContent() {
         headerLead && l === "pt"
           ? withPrompt(pt.slice(2).join("\n\n"), l)
           : body;
-      const rendered = render(withClips(article, l));
+      const rendered = render(withEmbeds(article, l));
       json("docs/" + l + "/" + id, rendered);
       search[l].push(
         ...searchEntries(
           isGuide(id) ? words[l].guides : words[l].docs,
           id === overviewTopic ? paths[l].docs : url,
           title,
-          withClips(body, l, "text"),
+          withEmbeds(body, l, "text"),
           rendered.headings,
         ),
       );
@@ -249,7 +257,7 @@ export function generateContent() {
         title +
         "\n\n" +
         (l === "en" && id !== overviewTopic ? description + "\n\n" : "") +
-        withClips(body, l, "text") +
+        withEmbeds(body, l, "text") +
         (verbGuide
           ? "\n\n" +
             Object.entries(verbs)
@@ -387,6 +395,17 @@ export function generateContent() {
       "# Koi",
       "> " + system,
       contract,
+      "## " + (l === "pt" ? "Instalação" : "Install"),
+      "- [" +
+        (l === "pt"
+          ? "Guia de instalação para agentes"
+          : "Install guide for agents") +
+        "](" +
+        installGuideUrl +
+        "): " +
+        (l === "pt"
+          ? "os passos, em inglês, que um agente de código segue para instalar o koi e a skill Junji sem perguntas."
+          : "the steps a coding agent follows to install koi and the Junji skill without questions."),
       "## " + (l === "pt" ? "Primeira fase" : "First phase"),
       "- [Prompt](" + origin + "/read/" + l + "/start.md)",
       "- [" +
@@ -433,6 +452,10 @@ export function generateContent() {
       throw new Error(
         t.id + ": tutorials, and only tutorials, live in the guides/ folder",
       );
+  write(
+    "public/install.md",
+    installGuide(read("src/content/docs/koi/install.mdx")),
+  );
   json("catalog", catalog);
   for (const l of langs) json("search/" + l, search[l]);
   json("stories", { storyHtml, waysHtml, sensorsHtml, hammerHtml });

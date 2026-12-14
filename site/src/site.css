@@ -459,6 +459,35 @@ kbd {
   max-width: 44ch;
   color: var(--secondary);
 }
+.get-started {
+  list-style: none;
+  padding: 0;
+  margin: 1.3rem 0 0;
+  max-width: 30rem;
+  counter-reset: step;
+  display: grid;
+  gap: 0.6rem;
+}
+.get-started > li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  align-items: baseline;
+}
+.get-started > li::before {
+  content: "0" counter(step);
+  font: 400 0.75rem var(--mono);
+  color: var(--secondary);
+}
+.get-started > li > * {
+  grid-column: 2;
+}
+.get-started .copy-box {
+  margin: 0.5rem 0 0.2rem;
+}
+.get-started code {
+  font: 500 0.92em var(--mono);
+}
 .cover-actions {
   gap: 0.55rem 1.1rem;
   flex-wrap: wrap;

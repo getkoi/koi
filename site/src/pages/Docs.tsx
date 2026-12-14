@@ -8,6 +8,7 @@ import { verbs, type Verb } from "../lib/verbs";
 import { isGuide } from "../lib/i18n";
 import { VerbIndex } from "../ui/VerbIndex";
 import { useClips } from "../ui/Clip";
+import { useCopyBoxes } from "../ui/copy-boxes";
 import {
   cardArt,
   cardSrc,
@@ -27,6 +28,7 @@ export function Docs({
     p = paths[lang];
   const prose = useRef<HTMLDivElement>(null);
   useClips(prose, body.html);
+  useCopyBoxes(prose, body.html);
   return (
     <Handbook
       lang={lang}
@@ -75,6 +77,7 @@ export function Doc({
     guide = isGuide(topic.id);
   const prose = useRef<HTMLDivElement>(null);
   useClips(prose, body.html);
+  useCopyBoxes(prose, body.html);
   const [tool, verb] = topic.id.split("/");
   const card = portraitOf(topic.id);
   return (

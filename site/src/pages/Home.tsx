@@ -1,6 +1,8 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
+import { installPrompt, installPromptLabel } from "../lib/install";
+import { CopyBox } from "../ui/CopyBox";
 import { PageLink } from "../ui/PageLink";
 import { Icon } from "../ui/Icon";
 import { WaterSpace, WaterCurrent } from "../ui/KoiPond";
@@ -451,10 +453,35 @@ export function Home({ lang }: { lang: Language }) {
                   ? "Você combina o plano e como provar que funciona. O Koi executa fase por fase, confere cada resultado no repositório e só para quando a decisão é sua."
                   : "Agree on the plan and how to prove it works. Koi runs it phase by phase, checks every result in your repo, and stops only when the call is yours."}
               </p>
+              <ol
+                className="get-started"
+                aria-label={pt ? "Primeiros passos" : "Get started"}
+              >
+                <li>
+                  <p>
+                    {pt
+                      ? "Cole no seu agente de código. Ele instala o koi."
+                      : "Paste into your coding agent. It installs koi."}
+                  </p>
+                  <CopyBox
+                    lang={lang}
+                    text={installPrompt[lang]}
+                    label={installPromptLabel[lang]}
+                  />
+                </li>
+                <li>
+                  <p>{pt ? "Reinicie o agente." : "Restart the agent."}</p>
+                </li>
+                <li>
+                  <p>
+                    {pt ? "No seu projeto, envie " : "In your project, send "}
+                    <code>/junji begin</code>.
+                  </p>
+                </li>
+              </ol>
               <div className="cover-actions">
-                <a className="action primary" href={paths[lang].guide}>
-                  {pt ? "Começar agora" : "Get started"}{" "}
-                  <Icon name="arrow" size={16} />
+                <a className="underlink" href={paths[lang].guide}>
+                  {pt ? "Guia passo a passo" : "Step-by-step guide"}
                 </a>
                 <a className="underlink" href="#workflow">
                   {pt ? "Ver como funciona" : "See how it works"}
