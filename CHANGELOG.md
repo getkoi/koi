@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.18](https://github.com/hypo-labs/koi/compare/v1.0.0-alpha.17...v1.0.0-alpha.18) (2026-12-15)
+
+
+### Features
+
+* **yokai:** yokai chat, a conversation over tori ([#176](https://github.com/hypo-labs/koi/issues/176)) ([1402467](https://github.com/hypo-labs/koi/commit/1402467d333cb3dd6d9af505aef2008fba827672))
+
 ## [1.0.0-alpha.17](https://github.com/hypo-labs/koi/compare/v1.0.0-alpha.16...v1.0.0-alpha.17) (2026-12-14)
 
 
