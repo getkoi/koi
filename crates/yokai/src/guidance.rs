@@ -6,6 +6,7 @@ const ASSESS: &str = include_str!("../../../skills/yokai/references/assessment.m
 const SANDBOX: &str = include_str!("../../../skills/yokai/references/sandbox.md");
 const TURN: &str = include_str!("../../../skills/yokai/references/turn.md");
 const STEER: &str = include_str!("../../../skills/yokai/references/steer.md");
+const SETUP: &str = include_str!("../../../skills/yokai/references/setup.md");
 
 /// Opens the human review and saving procedure in a policy file. A read-only
 /// proposal turn gets only the text before it.
@@ -18,6 +19,8 @@ pub(crate) enum Operation {
     Sandbox,
     Turn,
     Steer,
+    /// First setup from chat: harness, settings, checks, then the run (ADR-0083).
+    Setup,
 }
 
 impl Operation {
@@ -28,6 +31,7 @@ impl Operation {
             Self::Sandbox => SANDBOX,
             Self::Turn => TURN,
             Self::Steer => STEER,
+            Self::Setup => SETUP,
         }
     }
 
@@ -53,6 +57,17 @@ mod tests {
         for code in HaltCode::ALL {
             let cell = format!("`{}`", code.as_str());
             assert!(steer.contains(&cell), "steer.md has no row for {cell}");
+        }
+    }
+
+    /// The setup policy hands off to the other operations by file, and those files are not
+    /// on disk when the text comes from `yokai guidance setup`.
+    #[test]
+    fn setup_policy_names_the_guidance_for_each_reference_it_follows() {
+        let setup = Operation::Setup.text();
+        for operation in ["sandbox", "sensors", "assess", "steer"] {
+            let command = format!("`yokai guidance {operation}`");
+            assert!(setup.contains(&command), "setup.md never names {command}");
         }
     }
 

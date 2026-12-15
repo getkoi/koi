@@ -15,7 +15,7 @@ Para esta missão, leve três coisas: um repositório Git com testes, o seu agen
 
 ## 1. Instale
 
-Cole isto no seu agente de código. Ele instala o koi e a skill Junji e confere o resultado:
+Cole isto no seu agente de código. Ele pergunta o que instalar, instala o koi e a skill Junji e confere o resultado:
 
 <InstallPrompt />
 

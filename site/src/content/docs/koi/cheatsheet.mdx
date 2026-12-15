@@ -7,6 +7,8 @@ kind: reference
 
 ## The usual path
 
+`/koi <the change you want>` takes this path for you, one step at a time. The verbs it calls:
+
 ```text
 /junji begin            # once per effort
 /junji plan <change>    # the plan and the checks
@@ -70,7 +72,7 @@ To run the phases outside the chat, replace `goal` with `yokai` in a terminal.
 | `yokai --max-cost 5` | Halts before a turn once the run has spent $5 |
 | `yokai doctor` | Runs read-only checks. With `--probe`, it also checks the agent login |
 | `yokai migrate` | Converts legacy `config.yml` and `sandbox.yml` |
-| `yokai guidance sensors` | Prints the helper policy. Also takes `assess`, `sandbox`, `turn` and `steer` |
+| `yokai guidance sensors` | Prints the helper policy. Also takes `assess`, `sandbox`, `turn`, `steer` and `setup` |
 | `yokai turn codex "..."` | Runs one agent turn outside a run |
 | `yokai turn --list [agent]` | Lists the agents, or one agent's models |
 

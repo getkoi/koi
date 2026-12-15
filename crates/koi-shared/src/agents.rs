@@ -1,7 +1,7 @@
 //! Coding agents and the koi skills installed for them.
 //!
-//! `koi setup` detects agents and copies the junji (and optional yokai helper) skill into their
-//! user skill folders; `koi doctor` reports what each agent can see; yokai only points at
+//! `koi setup` detects agents and copies the junji skill, the koi entry skill and the optional
+//! yokai helper skill into their user skill folders; `koi doctor` reports what each agent can see; yokai only points at
 //! `koi setup` when the method skill is missing. Execution never needs an installed skill:
 //! yokai reads repository files.
 
@@ -22,12 +22,21 @@ pub struct Skill {
 /// Adds the getkoi marketplace to Claude Code; run once before `/plugin install`.
 pub const CLAUDE_MARKETPLACE: &str = "/plugin marketplace add getkoi/koi";
 
-/// Both skills ship from the getkoi/koi repository under `skills/` and in the release's
+/// Every skill ships from the getkoi/koi repository under `skills/` and in the release's
 /// `koi-skills.tar.gz`.
 pub const JUNJI: Skill = Skill {
     name: "junji",
     install: "npx skills add getkoi/koi --skill junji",
     claude_plugin: "/plugin install junji@getkoi",
+    optional: false,
+};
+
+/// The entry skill (framework ADR-0023): `/koi` routes a task to a junji verb or a yokai
+/// operation. Installed with junji; nothing fails without it.
+pub const KOI: Skill = Skill {
+    name: "koi",
+    install: "npx skills add getkoi/koi --skill koi",
+    claude_plugin: "/plugin install koi@getkoi",
     optional: false,
 };
 
@@ -38,7 +47,7 @@ pub const YOKAI_HELPER: Skill = Skill {
     optional: true,
 };
 
-pub const ALL: [Skill; 2] = [JUNJI, YOKAI_HELPER];
+pub const ALL: [Skill; 3] = [JUNJI, KOI, YOKAI_HELPER];
 
 impl Skill {
     /// Install hint for `agent`: `koi setup`, then the `npx skills` command, plus the plugin
@@ -268,12 +277,15 @@ fn find_in_plugins(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
         .find_map(|sub| find_in_plugins(&sub, name, depth - 1))
 }
 
-/// Skills missing for an agent with a known skill layout. Unknown agents report nothing.
+/// The skills a run can miss for an agent with a known skill layout: junji and the yokai
+/// helper. The entry skill only routes a chat, so yokai never asks for it. Unknown agents
+/// report nothing.
 pub fn missing(agent: &str, repo: &Path, homes: &Homes) -> Vec<Skill> {
     if skill_dirs(agent, repo, homes).is_empty() {
         return Vec::new();
     }
-    ALL.into_iter()
+    [JUNJI, YOKAI_HELPER]
+        .into_iter()
         .filter(|s| find(s, agent, repo, homes).is_none())
         .collect()
 }
@@ -351,7 +363,7 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         assert_eq!(
             missing("claude", repo.path(), &Homes::at(home.path())),
-            ALL.to_vec()
+            vec![JUNJI, YOKAI_HELPER]
         );
 
         install(&home.path().join(".claude/skills"), "junji");

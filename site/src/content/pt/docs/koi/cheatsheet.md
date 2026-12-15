@@ -4,6 +4,8 @@ Todos os comandos do koi, verbos do Junji e comandos do Yokai em uma página, co
 
 ## O caminho mais comum
 
+`/koi <a mudança que você quer>` faz esse caminho por você, um passo de cada vez. Os verbos que ele chama:
+
 ```text
 /junji begin            # uma vez por trabalho
 /junji plan <mudança>   # o plano e as verificações
@@ -67,7 +69,7 @@ Para rodar as fases fora do chat, troque o `goal` por `yokai` no terminal.
 | `yokai --max-cost 5` | Para antes de um turno quando a execução já gastou US$ 5 |
 | `yokai doctor` | Faz verificações somente leitura. Com `--probe`, confere também o login do agente |
 | `yokai migrate` | Converte `config.yml` e `sandbox.yml` antigos |
-| `yokai guidance sensors` | Mostra a política da skill auxiliar. Aceita também `assess`, `sandbox`, `turn` e `steer` |
+| `yokai guidance sensors` | Mostra a política da skill auxiliar. Aceita também `assess`, `sandbox`, `turn`, `steer` e `setup` |
 | `yokai turn codex "..."` | Roda um turno de agente fora de uma execução |
 | `yokai turn --list [agent]` | Lista os agentes, ou os modelos de um agente |
 

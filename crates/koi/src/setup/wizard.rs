@@ -603,11 +603,11 @@ impl<'a> Screen<'a> {
             row(
                 "Next",
                 vec![
-                    span("/junji begin", accent()),
+                    span("/koi", accent()),
                     span("   in your agent's chat, inside a project", mute()),
                 ],
             ),
-            row("", vec![span("$junji begin   in Codex", mute())]),
+            row("", vec![span("$koi   in Codex", mute())]),
             row(
                 "Check",
                 vec![
@@ -926,12 +926,13 @@ mod tests {
             yokai: false,
         };
         let list = steps(&plan, &machine.homes, archive.to_str().unwrap());
-        assert_eq!(list.len(), 3, "{list:?}");
+        assert_eq!(list.len(), 5, "{list:?}");
         let mut progress = install(&plan, list, &machine.homes);
         crate::progress::tests::settle(&mut progress);
         assert_eq!(progress.failed, None);
-        assert_eq!(progress.shown, 3);
+        assert_eq!(progress.shown, 5);
         for dir in [".claude/skills", ".agents/skills"] {
+            assert!(machine.homes.home.join(dir).join("koi/SKILL.md").is_file());
             assert!(machine
                 .homes
                 .home

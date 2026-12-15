@@ -12,6 +12,7 @@ These instructions are for Koi 1.0 alpha. Earlier versions were installed from a
 One installer puts the `koi` command on your machine. `koi setup` then installs the rest at the same version:
 
 - The Junji skill goes into your coding agent. It is all you need to plan and run phases yourself with `/junji next`. Its board commands are `koi board status` and `koi board move`, so Junji needs `koi` on your `PATH`.
+- The koi entry skill comes with it. `/koi <the change you want>` plans the work with Junji, runs the first phase for you to check, and asks who runs the rest, so you can start without learning the verbs.
 - The optional Yokai helper skill (sensors, tier assessment, sandbox images).
 - The optional `yokai` binary, which runs prepared phases unattended. `koi setup` asks before installing it.
 
@@ -52,7 +53,9 @@ If your coding agent is already installed, paste this into it:
 
 <InstallPrompt />
 
-The agent reads [the install guide](https://www.getkoi.dev/install.md), runs the installer and `koi setup --yes`, checks the result with `koi doctor` and tells you what it installed. It installs the Junji skill for every agent it finds and leaves Yokai out; `koi setup --yes` adds Yokai later. Restart the agent afterwards so it loads the skill.
+The agent reads [the install guide](https://www.getkoi.dev/install.md) and runs the installer. It asks you whether to install Yokai and which agents get the skills, runs `koi setup --yes` with your answers, checks the result with `koi doctor` and tells you what it installed. It can use Junji in the same conversation; `/junji` becomes a command in an agent after that agent restarts.
+
+To go on to a first project in the same conversation, paste this instead: `Set up koi and run my project with it: read https://www.getkoi.dev/start.md and follow it.`
 
 The steps below do the same by hand, with every choice.
 
@@ -92,7 +95,7 @@ Enter on the second screen installs. Esc before that leaves without changing any
 
 <Clip name="koi-setup" />
 
-Restart your agent, or reload its skills, if it was already open. Type `/junji` in the agent to confirm it sees the skill.
+Restart your agent, or reload its skills, if it was already open. Type `/koi` in the agent to confirm it sees the skills.
 
 The screen uses your terminal's colours. Set `NO_COLOR=1` for no colour, and `KOI_REDUCED_MOTION=1` for no animation.
 

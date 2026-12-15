@@ -1,0 +1,63 @@
+---
+title: The /koi command
+description: "What /koi does in each state of a project: which Junji verb or Yokai operation it routes to, what it recommends, and what stays your decision."
+order: 16
+kind: reference
+---
+
+`/koi` is the entry skill. You type it with the change you want, and it reads where the project stands and routes to the Junji verb or the Yokai operation that comes next. It does no planning or running of its own.
+
+```text
+/koi <the change you want>
+/koi                         # continue from where the project stands
+```
+
+In Codex the command is `$koi`. [A run with /koi](/en/guides/koi-run) follows one from start to finish.
+
+## What it reads
+
+| Command | What it tells the skill |
+| --- | --- |
+| `koi --version` | Whether koi is installed |
+| `koi board status` | Whether a plan exists, how many phases are done, and which is next |
+
+## Where it routes
+
+The first row that matches wins.
+
+| State of the project | What `/koi` does |
+| --- | --- |
+| koi is not installed | Asks for a yes, then follows the [install guide for agents](https://www.getkoi.dev/install.md) |
+| No plan, and you gave a change | Plans it with Junji: `begin`, `plan`, `refine` |
+| No plan, and no change | Asks what you want to change and what result you expect |
+| An unfinished plan, and you gave a new change | Shows the progress and asks whether to finish the current work first. A repository holds one Junji project |
+| A plan with no phase run yet | Runs the first phase in the chat with `next`, shows the commit, and asks whether it looks right |
+| Some phases done, others left | Asks who runs the rest. See below |
+| Every phase done | With a new change, adds it with `iterate`. With none, names the board's next action, which is yours to send |
+
+## Who runs the rest
+
+Junji is the default: the plan and the first phase always run in the chat. For the phases that remain, `/koi` asks and recommends:
+
+| Option | Recommended when | Route |
+| --- | --- | --- |
+| This conversation | Three phases or fewer remain | `/junji goal` |
+| Yokai | More remain, or you want to walk away, a spending ceiling, or each phase verified by a separate process | The `/yokai steer` operation. An unprepared project goes through `/yokai setup` first |
+
+The recommendation is a default, and the choice is yours each time.
+
+## What stays yours
+
+`/koi` routes; the skill it routes to asks for your decisions, in the chat:
+
+- the plan and the checks that prove each phase;
+- anything installed on your machine, and every sign-in;
+- the agent and model Yokai drives, and a spending ceiling;
+- each gated phase, one yes per phase;
+- `/junji consolidate`, `/junji review` and `/junji iterate` at the end of the board.
+
+## Where it comes from
+
+`koi setup` installs the skill for every agent that gets Junji, and `koi update` adds it to an install that predates it. `koi doctor` lists it as `koi` under Skills. Nothing depends on it: every Junji verb and Yokai operation still works when typed by hand.
+
+Without `koi setup`, `npx skills add getkoi/koi --skill koi` installs it, and in Claude Code `/plugin install koi@getkoi`.

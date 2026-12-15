@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
-import { installPrompt, installPromptLabel } from "../lib/install";
+import { installPromptLabel, startPrompt } from "../lib/install";
 import { CopyBox } from "../ui/CopyBox";
 import { PageLink } from "../ui/PageLink";
 import { Icon } from "../ui/Icon";
@@ -460,22 +460,27 @@ export function Home({ lang }: { lang: Language }) {
                 <li>
                   <p>
                     {pt
-                      ? "Cole no seu agente de código. Ele instala o koi."
-                      : "Paste into your coding agent. It installs koi."}
+                      ? "Cole no seu agente de código."
+                      : "Paste into your coding agent."}
                   </p>
                   <CopyBox
                     lang={lang}
-                    text={installPrompt[lang]}
+                    text={startPrompt[lang]}
                     label={installPromptLabel[lang]}
                   />
                 </li>
                 <li>
-                  <p>{pt ? "Reinicie o agente." : "Restart the agent."}</p>
+                  <p>
+                    {pt
+                      ? "Responda no chat: o que instalar, o que mudar e como provar que funciona."
+                      : "Answer in the chat: what to install, what to change and how to prove it works."}
+                  </p>
                 </li>
                 <li>
                   <p>
-                    {pt ? "No seu projeto, envie " : "In your project, send "}
-                    <code>/junji begin</code>.
+                    {pt
+                      ? "Aprove o plano. O Koi roda as fases e chama você quando a decisão é sua."
+                      : "Approve the plan. Koi runs the phases and calls you when the decision is yours."}
                   </p>
                 </li>
               </ol>

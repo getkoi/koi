@@ -31,7 +31,7 @@ Esse agente é o **agente steer**. Ele fala com você pelas ferramentas que já 
 
 ## Como começar
 
-1. Prepare o projeto como em qualquer execução headless: `yokai setup` uma vez, depois `yokai doctor`.
+1. Prepare o projeto como em qualquer execução headless: `yokai setup` uma vez, depois `yokai doctor`. Ou peça `/yokai setup` ao agente, que faz as mesmas escolhas no chat.
 2. Instale a skill auxiliar no agente que vai conduzir:
 
    ```bash

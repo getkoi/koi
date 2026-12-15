@@ -9,6 +9,7 @@ Estas instruções valem para o Koi 1.0 alpha. Versões anteriores eram instalad
 Um instalador coloca o comando `koi` na sua máquina. Depois, `koi setup` instala o resto na mesma versão:
 
 - A skill Junji vai para o seu agente de código. Ela basta para planejar e executar fases você mesmo com `/junji next`. Os comandos de quadro dela são `koi board status` e `koi board move`, então o Junji precisa do `koi` no seu `PATH`.
+- A skill de entrada koi vem junto. `/koi <a mudança que você quer>` planeja o trabalho com o Junji, roda a primeira fase para você conferir e pergunta quem roda o resto, então dá para começar sem aprender os verbos.
 - A skill auxiliar do Yokai, opcional (sensores, avaliação de tiers, imagens de sandbox).
 - O binário `yokai`, opcional, que executa fases preparadas sem supervisão. O `koi setup` pergunta antes de instalá-lo.
 
@@ -49,7 +50,9 @@ Se o seu agente de código já está instalado, cole isto nele:
 
 <InstallPrompt />
 
-O agente lê [o guia de instalação](https://www.getkoi.dev/install.md), roda o instalador e o `koi setup --yes`, confere o resultado com `koi doctor` e conta o que instalou. Ele instala a skill Junji em todos os agentes que encontrar e deixa o Yokai de fora; `koi setup --yes` adiciona o Yokai depois. Reinicie o agente em seguida para ele carregar a skill.
+O agente lê [o guia de instalação](https://www.getkoi.dev/install.md) e roda o instalador. Ele pergunta se você quer o Yokai e quais agentes recebem as skills, roda `koi setup --yes` com as suas respostas, confere o resultado com `koi doctor` e conta o que instalou. Ele já consegue usar o Junji na mesma conversa; `/junji` vira comando num agente depois que esse agente reinicia.
+
+Para seguir até um primeiro projeto na mesma conversa, cole isto no lugar: `Configure o koi e rode o meu projeto com ele: leia https://www.getkoi.dev/start.md e siga os passos.`
 
 Os passos abaixo fazem o mesmo à mão, com todas as escolhas.
 
@@ -89,7 +92,7 @@ Enter na segunda tela instala. Esc antes disso sai sem mudar nada. Depois o setu
 
 <Clip name="koi-setup" />
 
-Se o agente já estava aberto, reinicie-o ou recarregue as skills. Digite `/junji` no agente para confirmar que ele vê a skill.
+Se o agente já estava aberto, reinicie-o ou recarregue as skills. Digite `/koi` no agente para confirmar que ele vê as skills.
 
 A tela usa as cores do seu terminal. Defina `NO_COLOR=1` para tirar as cores e `KOI_REDUCED_MOTION=1` para tirar as animações.
 

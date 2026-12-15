@@ -11,10 +11,14 @@ disposable context windows. It ships as method + runtimes:
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
-- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images, hand one prompt to another agent (`/yokai turn`) and steer a headless run (`/yokai steer`); not a second method beside junji.
+- **koi skill** (entry point): [`skills/koi/`](skills/koi/) — `/koi <task>` reads the state and routes
+  to a junji verb or a yokai operation (framework [ADR-0023](docs/adr/0023-koi-entry-skill.md)).
+  Junji is the default; Yokai is the user's choice for the phases that remain. It holds no copy of
+  what it routes to, and nothing depends on it.
+- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images, hand one prompt to another agent (`/yokai turn`), steer a headless run (`/yokai steer`) and prepare an unprepared project from chat (`/yokai setup`); not a second method beside junji.
 - **koi** is the product umbrella, the `.koi/` convention, and the **`koi` executable**
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
-  wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
+  wizard: detects coding agents, installs the junji skill, the koi entry skill and the optional yokai helper skill from the
   release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update` (a live screen too, ADR-0018), `koi doctor`,
   `koi board status|move` (the JSON board tool), bare `koi` (a read-only status panel, ADR-0017), `koi agents list|install|update|remove` (ACP agents
   from the public ACP registry, checksummed, never installed during a run; ADR-0073), and
@@ -52,6 +56,7 @@ disposable context windows. It ships as method + runtimes:
     (autonomous-driver), and `scripts/` (zero-dependency Node 18+ CommonJS: `create-html-plan.cjs`). The board
     tool is `koi board`, not a script. Everything in this folder ships to users (also as the release's
     `koi-skills.tar.gz`, built by `scripts/package-skills.sh`), so links out of it stay absolute URLs.
+  - `skills/koi/` — the entry skill: one `SKILL.md`, a routing table.
   - `skills/yokai/` — the yokai helper skill.
 - [`tests/junji/`](tests/junji/) — the `node --test` junji package check (templates, the verbs that quote
   them, and the pinned koi install command). The board CLI's behaviour is tested in `crates/koi/tests/board.rs`.
@@ -102,7 +107,8 @@ The site in [`site/`](site/) is a TanStack Start project built with Nitro, on No
 [`site/src/content/docs/`](site/src/content/docs/) (MDX in three sections: koi · junji · yokai; Portuguese twins in
 `site/src/content/pt/docs/`). Each page declares one Diátaxis `kind` in its frontmatter; see
 [`site/README.md`](site/README.md) for how to choose it. LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
-The one-prompt install lives in `site/src/lib/install.ts`: the prompt users paste into their agent (also in both READMEs) and the guide the agent follows, served at `/install.md`.
+The prompts users paste into their agent live in `site/src/lib/install.ts`, with the guides the agent follows: `/install.md` (install; its prompt is also in both READMEs) and `/start.md` (install, then the task goes to the koi entry skill; the landing page's prompt).
+Docs pages embed them with `<InstallPrompt />` and `<StartPrompt />`.
 
 ## Design context
 

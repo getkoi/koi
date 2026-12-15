@@ -11,8 +11,9 @@ their reply. Reach them with your own tools: this conversation, chat, tickets, m
 ## Steps
 
 1. **Check the start.** Run `yokai doctor` and `git status` at the repository root. Done when
-   doctor reports no error and the tree is clean. An unprepared project is the user's to
-   prepare with `yokai setup`: hand off and stop.
+   doctor reports no error and the tree is clean. An unprepared project needs setup
+   first: with the user's yes, follow the first setup from chat (`yokai guidance setup`)
+   and return here; otherwise hand off, naming `yokai setup`, and stop.
 2. **Launch in the background**, outside any sandbox your commands run in, with the output
    in files outside the repository: `yokai --json > "$LOG" 2> "$LOG.err"`. Done when the
    command is running and you hold both paths.

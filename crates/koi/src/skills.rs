@@ -249,23 +249,29 @@ pub fn installed_copies(homes: &agents::Homes) -> Vec<Installed> {
     found
 }
 
-/// Re-copy every koi-managed skill whose version differs from this koi. Returns the refreshed
-/// paths.
+/// Re-copy every koi-managed skill whose version differs from this koi, and add the entry
+/// skill beside a koi-managed junji that has none: an install older than the entry skill gets
+/// it on its next `koi update`. Returns the written paths.
 pub fn sync(homes: &agents::Homes, location: &str) -> Result<Vec<PathBuf>> {
-    let stale: Vec<Installed> = installed_copies(homes)
-        .into_iter()
-        .filter(|i| i.version.as_deref() != Some(VERSION))
-        .collect();
-    if stale.is_empty() {
+    let copies = installed_copies(homes);
+    let mut wanted: Vec<(Skill, PathBuf)> = Vec::new();
+    for copy in &copies {
+        let dir = copy.path.parent().context("skill folder has no parent")?;
+        if copy.version.as_deref() != Some(VERSION) {
+            wanted.push((copy.skill, dir.to_path_buf()));
+        }
+        let entry = dir.join(agents::KOI.name);
+        if copy.skill == agents::JUNJI && entry.symlink_metadata().is_err() {
+            wanted.push((agents::KOI, dir.to_path_buf()));
+        }
+    }
+    if wanted.is_empty() {
         return Ok(Vec::new());
     }
     let unpacked = unpack(location)?;
-    stale
+    wanted
         .iter()
-        .map(|i| {
-            let dir = i.path.parent().context("skill folder has no parent")?;
-            install(&unpacked.path(&i.skill), dir, i.skill.name)
-        })
+        .map(|(skill, dir)| install(&unpacked.path(skill), dir, skill.name))
         .collect()
 }
 
@@ -431,7 +437,10 @@ pub mod tests {
         fs::create_dir_all(&claude).unwrap();
         fs::write(claude.join("SKILL.md"), "---\nversion: \"0.1.0\"\n---\n").unwrap();
         let refreshed = sync(&homes, archive.to_str().unwrap()).unwrap();
-        assert_eq!(refreshed, vec![claude.clone()]);
+        // The stale junji is refreshed, and the entry skill it predates arrives beside it.
+        let entry = home.join(".claude/skills/koi");
+        assert_eq!(refreshed, vec![claude.clone(), entry.clone()]);
+        assert_eq!(agents::skill_version(&entry).as_deref(), Some(VERSION));
         assert_eq!(agents::skill_version(&claude).as_deref(), Some(VERSION));
         assert!(sync(&homes, "/nonexistent.tar.gz").unwrap().is_empty());
     }
