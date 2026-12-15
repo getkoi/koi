@@ -10,6 +10,7 @@ yokai setup [OPTIONS]                 # abre o assistente de preparação
 yokai doctor [--probe]                # verificações somente leitura
 yokai turn <agent> [prompt]           # um turno de agente fora de uma execução
 yokai turn --list [agent]             # os agentes, ou os modelos de um agente
+yokai chat <agent> [mensagem]         # uma conversa com um agente
 yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
 yokai guidance sensors|assess|sandbox|turn|steer # mostra as regras da skill auxiliar
 ```
@@ -124,6 +125,23 @@ Ele roda sempre no host. O stdout usa as mesmas linhas do `--headless`, e o stde
 | `1` | O turno falhou: agente não instalado, sem login, caiu ou estourou o tempo |
 | `2` | O agente parou antes (limite de tokens ou de requisições, recusa), ou o arquivo do `--wait-for` não apareceu. O trabalho pode estar parcial |
 | `141` | O leitor do stdout saiu. O turno foi cancelado |
+
+## Uma conversa com um agente
+
+`yokai chat <agent> [mensagem]` abre uma conversa: cada linha é uma mensagem, e a sessão do agente é retomada a cada turno, então ele recebe só o que é novo. Como no `yokai turn`, o agente age sem perguntar e pode editar o repositório. Cada turno termina com a mesma linha de fechamento do `yokai turn` e com os arquivos que ele mudou.
+
+| Linha | O que faz |
+| --- | --- |
+| `/agent <nome>` | Continua com outro agente. Ele recebe a conversa inteira |
+| `/model <id\|default>` | Continua com outro modelo do mesmo agente, na mesma sessão |
+| `/effort <nível\|default>` | Muda o esforço |
+| `/retry` | Responde de novo a última mensagem |
+| `/new` | Começa outra conversa |
+| `/exit` | Encerra (também Ctrl-D, ou o fim do stdin) |
+| Outra linha com `/` | Vai para o agente, como os comandos dele |
+| Linha terminada em `\` | Continua na linha seguinte |
+
+Ctrl-C para o turno, e a mensagem fica para o `/retry`. Quando um turno falha, o chat diz por quê e mostra o comando de cada saída (outro modelo, outro agente, tentar de novo). `--repo`, `--model` e `--effort` valem. A biblioteca por trás é a `yokai::chat` ([ADR-0084](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0084-chat-a-conversation-over-tori.md)).
 
 ## Variáveis de ambiente
 

@@ -71,6 +71,7 @@ junji *phase* runs as one or more turns; the connector knows turns, not phases (
 Multiple turns can share a session in token savings mode.
 A **one-off turn** (`yokai turn`, ADR-0076) is a turn outside any phase: no gate, no commit, no kept session.
 `yokai turn --list` names the agents and one agent's models; `/yokai turn` is the skill operation that drives it (ADR-0079).
+A **chat** (`yokai::chat`, `yokai chat`, ADR-0084) is a loop of turns that resumes one session: each turn sends only what is new.
 _Avoid_: phase (junji's unit, above a turn), request, run.
 
 **Session**:
@@ -153,9 +154,20 @@ the **active** candidate for the live turn.
 _Avoid_: permission posture (fixed per role, not a profile setting), session options map (run-global in v1), agent/model/effort
 override (retired; the candidate list is the inheritance root)
 
+**Thread**:
+What happened in a chat, as entries an interface follows: the person's messages, the agent's text and
+thinking, tool calls (state, files, output, diffs), the plan, notices and each turn's end (ADR-0084). The
+*transcript* is what the agent is told; the thread is what happened.
+_Avoid_: log, history
+
+**Artifact**:
+A file a chat turn added, changed or deleted, found by comparing Git trees of the working tree taken
+before and after the turn through a temporary index (ADR-0084). Write roles only.
+_Avoid_: output, deliverable (a junji phase's)
+
 **Permission posture**:
 How Tori answers an agent's permission request: approve-all for write roles (plan, coder, seal,
-repair, fix, and a one-off turn), approve-reads for read-only roles (judge, diagnose, preparation). Internal and fixed
+repair, fix, a one-off turn and `yokai chat`), approve-reads for read-only roles (judge, diagnose, preparation). Internal and fixed
 per role; not a setting. The agent acts without asking for confirmation (ADR-0066).
 _Avoid_: permission mode, `--permission`, deny-all (removed)
 

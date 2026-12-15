@@ -19,7 +19,8 @@ connector" (architecture) for protocol coverage.
 ## Stance
 
 - **The agent is trusted with the repo and the user's environment.** koi is built
-  for unattended runs. Write roles (and the one-off `yokai turn`, ADR-0076) get
+  for unattended runs. Write roles (and the one-off `yokai turn`, ADR-0076, and
+  `yokai chat`, ADR-0084) get
   `PermissionMode::ApproveAll`; read-only roles
   (judge, diagnose, preparation) get `ApproveReads` (read, search, fetch). Neither is
   user-configurable. The safety net is the gate, Git and the optional sandbox.

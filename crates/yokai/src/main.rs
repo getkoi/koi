@@ -1,5 +1,6 @@
 //! Yokai prepares and drives Junji projects; headless startup is read-only.
 
+mod chat_cli;
 mod guidance;
 mod init;
 mod onboarding;
@@ -173,6 +174,18 @@ enum Command {
         )]
         wait_timeout: u64,
     },
+    /// Talk with one agent: a conversation, not one prompt (ADR-0084).
+    ///
+    /// Each line is a message; the agent's session is resumed every turn, and
+    /// `/agent`, `/model` and `/effort` change it between turns (`/help`). The
+    /// agent acts without asking and may edit the repository; each turn ends with
+    /// the files it changed. `--repo`, `--model` and `--effort` apply.
+    Chat {
+        /// Agent to talk with (claude | cursor | opencode | codex | antigravity, or an installed id).
+        name: String,
+        /// A first message, sent before reading stdin.
+        message: Option<String>,
+    },
     /// Explicitly migrate legacy config.yml and sandbox.yml; keep .legacy originals.
     Migrate {
         /// Resolve conflicting values explicitly (legacy or new).
@@ -291,6 +304,17 @@ async fn drive() -> Result<()> {
     let repo = std::fs::canonicalize(&a.repo)?;
     if setup && !init::is_git_repo(&repo).await {
         bail!("run `git init` in your project before `yokai setup`; no setup changes made");
+    }
+    if let Some(Command::Chat { name, message }) = &a.command {
+        if a.agent.is_some() {
+            bail!("`yokai chat` takes the agent as its first argument, not `--agent`");
+        }
+        let choice = yokai::chat::Choice {
+            agent: name.clone(),
+            model: a.model.clone(),
+            effort: a.effort.clone(),
+        };
+        return chat_cli::run(repo, choice, message.clone()).await;
     }
     if let Some(Command::Turn {
         name,
