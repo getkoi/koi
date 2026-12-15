@@ -13,6 +13,7 @@ yokai setup [OPTIONS]                 # open the preparation wizard
 yokai doctor [--probe]                # read-only checks
 yokai turn <agent> [prompt]           # one agent turn outside a run
 yokai turn --list [agent]             # agents, or one agent's models
+yokai chat <agent> [message]          # a conversation with an agent
 yokai migrate [--prefer legacy|new]   # convert Koi CLI settings
 yokai guidance sensors|assess|sandbox|turn|steer # print the bundled helper rules
 ```
@@ -127,6 +128,23 @@ It always runs on the host. Stdout uses the same lines as `--headless`, and stde
 | `1` | The turn failed: the agent is not installed, is not logged in, crashed, or timed out |
 | `2` | The agent stopped early (a token or request limit, or a refusal), or the `--wait-for` file did not appear. The work may be partial |
 | `141` | The reader of stdout went away, and the turn was cancelled |
+
+## A conversation with an agent
+
+`yokai chat <agent> [message]` opens a conversation: each line is a message, and the agent's session is resumed every turn, so it receives only what is new. As with `yokai turn`, the agent acts without asking and may edit the repository. Each turn ends with the same closing line as `yokai turn` and the files it changed.
+
+| Line | What it does |
+| --- | --- |
+| `/agent <name>` | Continues with another agent. It receives the whole conversation |
+| `/model <id>` | Continues with another model of the same agent, in the same session. `/model default` returns to the agent's default |
+| `/effort <level>` | Changes the effort. `/effort default` returns to the default |
+| `/retry` | Answers the last message again |
+| `/new` | Starts another conversation |
+| `/exit` | Ends the chat (also Ctrl-D, or the end of stdin) |
+| Any other `/` line | Goes to the agent, as its own commands |
+| A line ending in `\` | Continues on the next line |
+
+Ctrl-C stops the turn, and the message stays for `/retry`. When a turn fails, the chat says why and shows the command for each way out (another model, another agent, trying again). `--repo`, `--model` and `--effort` apply. The library behind it is `yokai::chat` ([ADR-0084](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0084-chat-a-conversation-over-tori.md)).
 
 ## Environment variables
 
