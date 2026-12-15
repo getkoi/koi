@@ -23,5 +23,6 @@ public/llms*.txt
 public/search.json
 public/read/
 public/install.md
+public/start.md
 public/sitemap.xml
 public/robots.txt

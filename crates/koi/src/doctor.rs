@@ -316,7 +316,7 @@ pub fn skills(repo: &Path, homes: &Homes, path_var: Option<&std::ffi::OsStr>) ->
         for agent in agents::AGENTS {
             match agents::find(&skill, agent.id, repo, homes) {
                 Some(path) => {
-                    found.junji_somewhere |= !skill.optional;
+                    found.junji_somewhere |= skill == agents::JUNJI;
                     match found
                         .copies
                         .iter_mut()
@@ -398,7 +398,10 @@ fn skill_rows(
                 )
             } else {
                 if found.junji_somewhere {
-                    report.fix(command, format!("{} has no junji skill", agent.name));
+                    report.fix(
+                        command,
+                        format!("{} has no {} skill", agent.name, skill.name),
+                    );
                 }
                 Row::new(
                     Mark::Warn,
@@ -485,7 +488,7 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         let homes = Homes::at(home.path());
         // `koi setup --agent claude --agent codex` creates ~/.claude but never ~/.codex.
-        for skill in ["junji", "yokai"] {
+        for skill in ["junji", "koi", "yokai"] {
             install(&home.path().join(".claude/skills"), skill);
             install(&home.path().join(".agents/skills"), skill);
         }
@@ -503,6 +506,16 @@ mod tests {
                     Mark::Good,
                     "junji",
                     "Codex, Cursor, Gemini CLI · ~/.agents/skills/junji"
+                ),
+                (
+                    Mark::Good,
+                    "koi",
+                    "Claude Code, OpenCode · ~/.claude/skills/koi"
+                ),
+                (
+                    Mark::Good,
+                    "koi",
+                    "Codex, Cursor, Gemini CLI · ~/.agents/skills/koi"
                 ),
                 (
                     Mark::Good,
@@ -526,6 +539,7 @@ mod tests {
         let homes = Homes::at(home.path());
         std::fs::create_dir_all(home.path().join(".claude")).unwrap();
         install(&home.path().join(".agents/skills"), "junji");
+        install(&home.path().join(".agents/skills"), "koi");
         let mut report = Report::default();
         let rows = skill_rows(&mut report, repo.path(), &homes, None);
         assert_eq!(
@@ -538,6 +552,12 @@ mod tests {
                 ),
                 (Mark::Warn, "junji", "Claude Code"),
                 (
+                    Mark::Good,
+                    "koi",
+                    "Codex, Cursor, OpenCode, Gemini CLI · ~/.agents/skills/koi"
+                ),
+                (Mark::Warn, "koi", "Claude Code"),
+                (
                     Mark::Absent,
                     "yokai helper",
                     "Claude Code · koi setup --agent claude"
@@ -548,7 +568,7 @@ mod tests {
             report.fixes,
             [(
                 "koi setup --agent claude".to_string(),
-                "Claude Code has no junji skill".to_string()
+                "Claude Code has no junji skill · Claude Code has no koi skill".to_string()
             )]
         );
     }

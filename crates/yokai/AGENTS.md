@@ -39,6 +39,7 @@ orientation is the root [AGENTS.md](../../AGENTS.md).
   Do not restore public `configure`, `sensors` or
   `assess` subcommands. Keep `doctor`, `migrate`, `guidance`, `turn` (one agent turn outside a run,
   ADR-0076: a write role, no project needed, no run file touched; `--wait-for`, ADR-0078; `--list`, ADR-0079) and helper skill operations.
+  The helper's `setup` operation (ADR-0083) makes the wizard's choices in chat and writes the same files; it adds no command and no flag.
 - Use one active preparation step with automatic generation/checks and contextual confirmation buttons.
   Approve and test authorizes smoke plus whole-gate saving only if every check passes; failures need review.
   Keep one read-only proposal retry, cancellable streamed jobs and advanced controls under Details.

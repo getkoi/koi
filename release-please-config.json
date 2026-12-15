@@ -118,6 +118,10 @@
         },
         {
           "type": "generic",
+          "path": "skills/koi/SKILL.md"
+        },
+        {
+          "type": "generic",
           "path": "README.md"
         },
         {

@@ -11,7 +11,7 @@ yokai doctor [--probe]                # verificações somente leitura
 yokai turn <agent> [prompt]           # um turno de agente fora de uma execução
 yokai turn --list [agent]             # os agentes, ou os modelos de um agente
 yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
-yokai guidance sensors|assess|sandbox|turn|steer # mostra as regras da skill auxiliar
+yokai guidance sensors|assess|sandbox|turn|steer|setup # mostra as regras da skill auxiliar
 ```
 
 | Subcomando | Observações |

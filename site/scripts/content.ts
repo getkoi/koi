@@ -34,6 +34,8 @@ import { clipNames, withClips } from "../src/lib/clips.ts";
 import {
   installGuide,
   installGuideUrl,
+  startGuide,
+  startGuideUrl,
   withInstallPrompt,
 } from "../src/lib/install.ts";
 import {
@@ -58,7 +60,7 @@ const plain = (s: string) => s.replace(/<[^>]*>/g, "").replace(/[`*_]/g, "");
 // landing page share one text.
 const withPrompt = (source: string, l: Language) =>
   source.replace(/^<StarterPrompt \/>$/gm, () => "```text\n" + prompt[l] + "\n```");
-// The embeds a docs page may carry: recordings and the install prompt.
+// The embeds a docs page may carry: recordings and the prompts.
 const withEmbeds = (source: string, l: Language, as: "html" | "text" = "html") =>
   withInstallPrompt(withClips(source, l, as), l, as);
 function normalize(body: string) {
@@ -404,8 +406,18 @@ export function generateContent() {
         installGuideUrl +
         "): " +
         (l === "pt"
-          ? "os passos, em inglês, que um agente de código segue para instalar o koi e a skill Junji sem perguntas."
-          : "the steps a coding agent follows to install koi and the Junji skill without questions."),
+          ? "os passos, em inglês, que um agente de código segue para instalar o koi, a skill Junji e, se o usuário quiser, o Yokai."
+          : "the steps a coding agent follows to install koi, the Junji skill and, if the user wants it, Yokai."),
+      "- [" +
+        (l === "pt"
+          ? "Do zero a um projeto rodando, para agentes"
+          : "From nothing to a running project, for agents") +
+        "](" +
+        startGuideUrl +
+        "): " +
+        (l === "pt"
+          ? "os passos, em inglês, que um agente de código segue numa conversa só: instalar, planejar com o Junji, configurar o Yokai e rodar as fases."
+          : "the steps a coding agent follows in one conversation: install, plan with Junji, set up Yokai and run the phases."),
       "## " + (l === "pt" ? "Primeira fase" : "First phase"),
       "- [Prompt](" + origin + "/read/" + l + "/start.md)",
       "- [" +
@@ -456,6 +468,7 @@ export function generateContent() {
     "public/install.md",
     installGuide(read("src/content/docs/koi/install.mdx")),
   );
+  write("public/start.md", startGuide());
   json("catalog", catalog);
   for (const l of langs) json("search/" + l, search[l]);
   json("stories", { storyHtml, waysHtml, sensorsHtml, hammerHtml });

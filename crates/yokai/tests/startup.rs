@@ -248,7 +248,7 @@ fn missing_assessment_stops_but_complete_skill_mapping_needs_no_receipt() {
 #[test]
 fn bundled_guidance_needs_neither_project_setup_nor_installed_skills() {
     let repo = tempfile::tempdir().unwrap();
-    for operation in ["sensors", "assess", "sandbox"] {
+    for operation in ["sensors", "assess", "sandbox", "setup"] {
         let output = run(repo.path(), &["guidance", operation]);
         assert!(output.status.success());
         assert!(!output.stdout.is_empty());

@@ -5,8 +5,9 @@ description: >-
   phase model tiers on board cards or in legacy YAML, or prepare sandbox images. Also
   hand one prompt to another coding agent with `yokai turn`, or steer a headless run.
   Use for /yokai, requests to improve checks or assign model tiers, when the user wants
-  another agent (codex, opencode, ...) to do something, or when the user wants you to
-  launch `yokai` unattended and handle its halts.
+  another agent (codex, opencode, ...) to do something, when the user wants you to
+  launch `yokai` unattended and handle its halts, or when they want an unprepared
+  project set up for Yokai from this conversation.
   Planning and running phases is the junji skill.
 license: MIT
 metadata:
@@ -14,7 +15,7 @@ metadata:
   version: "1.0.0-alpha.17" # x-release-please-version
 ---
 
-# Yokai — execution preparation, one-off turns and steering
+# Yokai — execution preparation, first setup, one-off turns and steering
 
 Junji owns the method and Markdown scope. Yokai owns executable checks and runtime
 choices. Read only the reference for the requested operation:
@@ -32,6 +33,9 @@ choices. Read only the reference for the requested operation:
   agent, outside any run. Needs no prepared project.
 - **steer**: [Steer a headless run](references/steer.md). Launch `yokai --json`, wait for
   it to exit, and act at each Halt by its code.
+- **setup**: [First setup from chat](references/setup.md). For an unprepared project, in
+  place of the `yokai setup` wizard: choose the agent, save the settings, run the three
+  preparation operations in order, then offer the run.
 
 The rest of this file is about the three preparation operations.
 
@@ -39,7 +43,7 @@ These policy references are also bundled into the executable. `yokai setup` open
 the shared preparation wizard without an installed skill, as does the cockpit's Setup control.
 It can save runtime preferences before a Junji plan exists. Bare `yokai` prepares missing inputs
 and starts when ready; explicit setup waits for Start run or Save and exit.
-`yokai guidance sensors|assess|sandbox|turn|steer` prints the corresponding policy without setup.
+`yokai guidance sensors|assess|sandbox|turn|steer|setup` prints the corresponding policy without setup.
 
 Show proposed changes before saving. A human-approved assessment saves `tier`
 and `reason` directly; Yokai accepts that mapping without another approval

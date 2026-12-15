@@ -1,0 +1,116 @@
+---
+title: A run with /koi
+description: "From one pasted prompt to a finished change, in one conversation: install, say the task, approve the plan, check the first phase, choose who runs the rest, and answer when koi stops."
+order: 5
+kind: tutorial
+---
+
+In this run you stay in one window: your coding agent's chat. You paste one prompt, answer the agent's questions, and approve what it shows you. The agent installs koi, plans the change with Junji, runs the first phase for you to check, and then runs the rest, here or with Yokai.
+
+Bring a Git repository with tests, a coding agent that is installed and signed in, and a change with a result you can check.
+
+## 1. Paste the prompt
+
+Open your coding agent at the root of the repository and paste:
+
+<StartPrompt />
+
+The agent reads the guide at that address and starts with the install. It asks two questions: whether you want Yokai, and which coding agents get the skills. Answer "the defaults" to install Yokai and to give the skills to every agent koi finds.
+
+**Checkpoint:** the agent says which koi version it installed and for which agents, and `koi doctor` lists `koi` and `junji`.
+
+<details>
+<summary>koi is already installed?</summary>
+
+Skip the prompt and type `/koi` followed by the change you want. If the agent does not know `/koi`, run `koi update` and restart the agent.
+
+</details>
+
+## 2. Say what you want
+
+The agent asks what you want to change and what result you expect to see. Answer with both. The result is what the plan's checks will prove, so name something you can observe: a test that passes, a screen that works, a file that is gone.
+
+**Checkpoint:** the agent repeats the change and the result in your words.
+
+## 3. Approve the plan
+
+The agent surveys the repository and asks questions until nothing open can change the implementation. Then it shows the plan: the phases, in order, and the checks that prove each one. Read the checks before the phases. A phase is done when its checks pass, so a weak check is a weak result.
+
+Ask for changes until the plan is right, then approve it.
+
+**Checkpoint:** `koi board status` lists the phases, all `todo`.
+
+<details>
+<summary>The questions never end?</summary>
+
+That is on purpose: planning ends only when no open question can change the implementation. Answer, or say which questions you want to defer.
+
+</details>
+
+## 4. Check the first phase
+
+The agent runs the first phase in the chat: it implements it, runs the checks, commits, and stops. This phase is your sample. Read the diff and the test output before you let anything else run:
+
+```bash
+git log -1 --stat
+koi board status
+```
+
+**Checkpoint:** one commit for the first phase, and the board shows it `done`.
+
+<details>
+<summary>A check failed?</summary>
+
+Nothing is committed and the phase stays open. Tell the agent what you see, or ask it to try again. It never weakens a check to get a pass.
+
+</details>
+
+## 5. Choose who runs the rest
+
+The agent counts the phases that remain and asks who runs them. It recommends one of two:
+
+| Option | What happens | The agent recommends it when |
+| --- | --- | --- |
+| This conversation | `/junji goal` runs the phases one at a time in the chat. Nothing to set up | Three phases or fewer remain |
+| Yokai | A separate process runs each phase and verifies it on disk, with recovery and an optional spending ceiling | More remain, or you want to walk away |
+
+With the first option the run continues in the chat and this guide ends at step 7.
+
+**Checkpoint:** the agent says which option it will follow.
+
+## 6. Set up Yokai in the chat
+
+If you chose Yokai, the agent prepares it without leaving the conversation. It asks one thing at a time and shows what it will save before saving it:
+
+1. **The agent Yokai drives.** It lists the coding agents ready on your machine and the ones it can install from the registry. If the one you pick is not signed in, it gives you the sign-in command and waits: the sign-in is yours.
+2. **The model.** One model for every turn, or a model per difficulty tier.
+3. **The environment.** Your machine, or a sandbox.
+4. **A spending ceiling.** A cost or a token count, or none.
+5. **The checks.** It proposes the sensor scripts from your verification bar and asks for Approve and test: the checks run once, and they are saved only if every one passes.
+
+**Checkpoint:** `yokai doctor` reports no error, and `.koi/yokai.yml` holds the choices you made.
+
+## 7. Let it run, and answer when it stops
+
+The agent starts the run in the background and tells you each phase that finishes. You can stop watching, but keep the machine awake: the run is a process on it.
+
+The run stops when it needs you. The agent tells you why and what it needs:
+
+| The run stopped because | What the agent asks you |
+| --- | --- |
+| A phase is gated: it does something you marked as needing approval | A yes for that phase, and only that one |
+| The spending ceiling was reached | Whether to continue, and with what ceiling |
+| The agent Yokai drives lost its sign-in | To sign in again |
+| A phase did not pass after recovery | Nothing at first: the agent reads the feedback and fixes the cause once. A second failure of the same phase comes to you |
+
+**Checkpoint:** `koi board status` shows every phase done, each with its commit.
+
+## 8. Close the work
+
+When every phase is done, the agent names the board's next action. `/junji consolidate` writes the final document and removes the working folder; `/junji review` reviews the whole change first. These two are yours to send.
+
+## Where to go next
+
+- [The /koi command](/en/docs/koi/entry): what it does in each state of a project.
+- [First run](/en/guides/first-run): the same path with the Junji verbs typed by hand.
+- [Run on its own](/en/docs/koi/autonomous): `/junji goal` and Yokai compared.

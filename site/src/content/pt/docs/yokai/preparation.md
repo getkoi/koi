@@ -91,6 +91,7 @@ A skill auxiliar opcional `/yokai` faz as mesmas revisões pelo seu agente. O `k
 
 | No chat | O que você revisa |
 | --- | --- |
+| `/yokai setup` | Tudo, em ordem: o agente que o Yokai dirige (encontrado na sua máquina ou instalado do registro), o modelo ou os tiers, o ambiente e depois as três revisões abaixo. No fim, oferece iniciar a execução |
 | `/yokai sensors` | Os [scripts de sensor](/docs/yokai/sensors) |
 | `/yokai assess` | O [tier de modelo e o motivo](/docs/architecture/models) de cada fase não concluída |
 | `/yokai sandbox` | A [imagem e os pré-requisitos dela](/docs/yokai/sandbox) |

@@ -143,7 +143,7 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     }
 
     println!(
-        "\nNext: open your coding agent in a project and run /junji begin (Codex: $junji begin).\n\
+        "\nNext: open your coding agent in a project and run /koi (Codex: $koi).\n\
          Check everything with `koi doctor`; update later with `koi update`."
     );
     Ok(ExitCode::SUCCESS)

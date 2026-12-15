@@ -6,7 +6,7 @@
     "url": "https://github.com/matheusps"
   },
   "metadata": {
-    "description": "Koi: the Junji method skill and the Yokai helper skill."
+    "description": "Koi: the Junji method skill, the koi entry skill and the Yokai helper skill."
   },
   "plugins": [
     {
@@ -31,6 +31,29 @@
       ],
       "skills": [
         "./skills/junji"
+      ]
+    },
+    {
+      "name": "koi",
+      "source": "./",
+      "strict": false,
+      "version": "1.0.0-alpha.17",
+      "description": "The entry point: /koi routes a task to a Junji verb or a Yokai operation, with every setup on the way.",
+      "author": {
+        "name": "matheusps",
+        "url": "https://github.com/matheusps"
+      },
+      "homepage": "https://github.com/getkoi/koi",
+      "repository": "https://github.com/getkoi/koi",
+      "license": "MIT",
+      "keywords": [
+        "koi",
+        "junji",
+        "yokai",
+        "agents"
+      ],
+      "skills": [
+        "./skills/koi"
       ]
     },
     {

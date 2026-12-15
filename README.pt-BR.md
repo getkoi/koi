@@ -37,7 +37,14 @@ Instale o koi nesta máquina: leia https://www.getkoi.dev/install.md e siga os p
 
 ## Usar
 
-No seu projeto, dentro do agente de código:
+No seu projeto, dentro do agente de código, diga o que você quer:
+
+```text
+/koi <a mudança que você quer>
+```
+
+O `/koi` planeja o trabalho com você, roda a primeira fase para você conferir e depois pergunta quem
+roda o resto. Ou chame cada passo você mesmo:
 
 ```text
 /junji begin    # analisa o repositório

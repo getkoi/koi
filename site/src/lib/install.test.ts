@@ -4,6 +4,7 @@ import {
   installGuide,
   installPrompt,
   pinnedInstaller,
+  startGuide,
   withInstallPrompt,
 } from "./install";
 
@@ -14,7 +15,8 @@ test("the guide runs the installer the install page pins, then a setup without q
   const guide = installGuide(page);
   expect(command).toContain(`/v${version}/koi-installer.sh | sh`);
   expect(guide).toContain(command);
-  expect(guide).toContain("koi setup --yes --no-yokai --no-helper-skill");
+  expect(guide).toContain("`koi setup --yes`");
+  expect(guide).toContain("--no-yokai --no-helper-skill");
   expect(guide).toContain("koi doctor");
 });
 
@@ -36,4 +38,17 @@ test("<InstallPrompt /> is a copy box on pages and a text block in the feeds", (
   expect(withInstallPrompt("<InstallPrompt />", "pt", "text")).toBe(
     "```text\n" + installPrompt.pt + "\n```",
   );
+});
+
+test("the start guide installs, then hands the task to the entry skill", () => {
+  const guide = startGuide();
+  expect(guide).toContain("https://www.getkoi.dev/install.md");
+  expect(guide).toContain("`koi` skill folder");
+  expect(guide).toContain("koi board status");
+});
+
+test("the entry skill routes to Junji first and to Yokai's setup by choice", () => {
+  const skill = fs.readFileSync("../skills/koi/SKILL.md", "utf8");
+  for (const route of ["`begin`", "`next`", "`goal`", "`steer`", "`setup`"])
+    expect(skill).toContain(route);
 });

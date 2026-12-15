@@ -6,7 +6,7 @@ koi is one repository with one version ([ADR-0014](docs/adr/0014-one-repository.
 - the `koi` binary (`crates/koi`: `setup`, `update`, `doctor`, `board`; [ADR-0015](docs/adr/0015-koi-cli.md)),
 - the `yokai` binary (`crates/yokai`; `crates/tori`, `crates/koi-board` and `crates/koi-shared` are
   internal and `publish = false`),
-- the junji method skill (`skills/junji`) and the yokai helper skill (`skills/yokai`), also packed
+- the junji method skill (`skills/junji`), the koi entry skill (`skills/koi`) and the yokai helper skill (`skills/yokai`), also packed
   as the release asset `koi-skills.tar.gz`,
 - the Claude Code marketplace (`.claude-plugin/marketplace.json`, plugins `junji` and `yokai`) and
   the Codex plugin (`.codex-plugin/plugin.json`, listed in `.agents/plugins/marketplace.json`),
@@ -38,6 +38,7 @@ sets the same version in:
 | `crates/{koi,koi-board,koi-shared,yokai,tori}/Cargo.toml` | `package.version` |
 | `Cargo.lock` | the `koi`, `koi-board`, `koi-shared`, `yokai` and `tori` entries |
 | `skills/junji/SKILL.md` | `metadata.version` and the pinned `koi-installer.sh` URL in **Requires koi** (inside version blocks) |
+| `skills/koi/SKILL.md` | `metadata.version` (marked line) |
 | `skills/yokai/SKILL.md` | `metadata.version` (marked line) |
 | `.claude-plugin/marketplace.json` | every `plugins[].version` |
 | `.codex-plugin/plugin.json` | `version` |
@@ -189,7 +190,7 @@ At each phase change also update the human labels by hand: "Koi 1.0 alpha" in
 | `koi-installer.sh` | the user-facing shell installer: puts `koi` in `$CARGO_HOME/bin`, then says to run `koi setup` |
 | `koi-<target>.tar.xz` (+ `.sha256`) | `koi` for the same four targets as `yokai` |
 | `koi-<target>-update` | `koi-update`, kept for older installs (`koi update` is the documented path) |
-| `koi-skills.tar.gz` | the junji and yokai skills (`junji/`, `yokai/` at the root) that `koi setup` copies |
+| `koi-skills.tar.gz` | the junji, koi and yokai skills (`junji/`, `koi/`, `yokai/` at the root) that `koi setup` copies |
 | `koi-skills.tar.gz.sha256` | its checksum; `koi` verifies it before extracting and refuses the archive without it |
 | `yokai-aarch64-apple-darwin.tar.xz` | `yokai` for Apple Silicon |
 | `yokai-x86_64-apple-darwin.tar.xz` | `yokai` for Intel Macs |

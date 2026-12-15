@@ -55,7 +55,7 @@ fn suggest(next: &mut Next, rank: u8, command: impl Into<String>, why: impl Into
 fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) -> Status {
     let mut next = Next {
         rank: u8::MAX,
-        command: "/junji begin".into(),
+        command: "/koi".into(),
         why: "in your agent's chat, inside a project".into(),
     };
     if let Some(version) = &found.newer {
@@ -130,12 +130,13 @@ fn gather(homes: &Homes, repo: &Path, path_var: Option<&OsStr>, found: Found) ->
         let mark = if skill.optional {
             Mark::Absent
         } else {
-            if skills.junji_somewhere {
+            // Only a missing junji changes what to do next: the entry skill is a convenience.
+            if skills.junji_somewhere && *skill == koi_shared::agents::JUNJI {
                 suggest(
                     &mut next,
                     4,
                     command.clone(),
-                    format!("{} has no junji skill", agent.name),
+                    format!("{} has no {} skill", agent.name, skill.name),
                 );
             }
             Mark::Behind
@@ -486,9 +487,9 @@ mod tests {
     }
 
     #[test]
-    fn a_current_install_points_at_junji_begin() {
+    fn a_current_install_points_at_the_entry_skill() {
         let home = tempfile::tempdir().unwrap();
-        for skill in ["junji", "yokai"] {
+        for skill in ["junji", "koi", "yokai"] {
             install(&home.path().join(".claude/skills"), skill, VERSION);
         }
         let found = Found {
@@ -496,7 +497,7 @@ mod tests {
             newer: None,
         };
         let status = gather(&Homes::at(home.path()), home.path(), None, found);
-        assert_eq!(status.next.command, "/junji begin");
+        assert_eq!(status.next.command, "/koi");
         let skills = section(&status, "Skills");
         assert_eq!(
             skills
@@ -505,6 +506,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 (Mark::Good, "junji", "Claude Code, OpenCode"),
+                (Mark::Good, "koi", "Claude Code, OpenCode"),
                 (Mark::Good, "yokai helper", "Claude Code, OpenCode"),
             ]
         );
@@ -614,6 +616,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         for dir in [".claude/skills", ".agents/skills", ".cursor/skills"] {
             install(&home.path().join(dir), "junji", VERSION);
+            install(&home.path().join(dir), "koi", VERSION);
             install(&home.path().join(dir), "yokai", VERSION);
         }
         let status = gather(&Homes::at(home.path()), home.path(), None, nothing());

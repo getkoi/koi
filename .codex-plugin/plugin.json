@@ -1,7 +1,7 @@
 {
   "name": "koi",
   "version": "1.0.0-alpha.17",
-  "description": "The Junji method skill for long, multi-session engineering projects, plus the optional Yokai helper skill.",
+  "description": "The Junji method skill for long, multi-session engineering projects, the /koi entry skill that routes to it, and the optional Yokai helper skill.",
   "author": {
     "name": "matheusps",
     "url": "https://github.com/matheusps"

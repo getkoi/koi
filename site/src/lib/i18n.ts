@@ -70,7 +70,7 @@ function localized(lang: Language) {
 // Getting started is the first guide.
 const firstRun = (lang: Language) => ({
   ...localized(lang),
-  guide: translated["/$locale/guides"][lang] + "/first-run",
+  guide: translated["/$locale/guides"][lang] + "/koi-run",
 });
 export const paths = { pt: firstRun("pt"), en: firstRun("en") };
 // Topics under guides/ are served from the Guides tab; the rest from the
